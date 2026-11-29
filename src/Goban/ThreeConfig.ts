@@ -15,7 +15,7 @@
  */
 
 import type { GobanConfig } from "../GobanBase";
-import type { AdHocFormat, JGOF } from "../engine";
+import type { AdHocFormat, JGOF, JGOFClock } from "../engine";
 import { SVGRenderer } from "./SVGRenderer";
 
 export type ThreeBoardStyle = "tabletop" | "floor";
@@ -50,6 +50,17 @@ export interface ThreeRendererOptions {
     onFallback?: (error: unknown) => void;
     /** Called after the 3D board draws its first frame. Called again if 3D is turned off and on. */
     onFirstFrame?: () => void;
+    /**
+     * Text for one player's display on the room clock, so it can read like the site's own clock.
+     * Without it the clock shows the remaining time as m:ss.
+     */
+    clockText?: (clock: JGOFClock, color: "black" | "white") => ThreeClockText;
+}
+
+/** One player's display on the room clock: the running time, and overtime under it. */
+export interface ThreeClockText {
+    main: string;
+    overtime?: string;
 }
 
 export interface ThreeRenderer {

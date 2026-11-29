@@ -588,7 +588,7 @@ class ThreeBoardView implements BoardView {
             }
         }
         this.scene.updatePlayed(onBoard[1] + whitePrisoners, onBoard[2] + blackPrisoners);
-        this.scene.updateClock(this.clock);
+        this.scene.updateClock(this.clock, this.owner.options.clockText);
         if (this.holdView && this.element.dataset.ink === "pending") {
             return;
         }
@@ -647,7 +647,7 @@ class ThreeBoardView implements BoardView {
 
     private onClock = (clock: JGOFClock | null): void => {
         this.clock = clock;
-        if (this.scene.updateClock(clock)) {
+        if (this.scene.updateClock(clock, this.owner.options.clockText)) {
             this.invalidateHover();
         }
     };
