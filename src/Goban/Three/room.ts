@@ -282,7 +282,7 @@ export class RoomScene extends Group {
         if (style === "floor") {
             this.addTatamiRoom(furnitureWidth, furnitureDepth, width, depth, vesselAmbient, wood);
         } else {
-            this.addTournamentHall(furnitureWidth, furnitureDepth, wood, stones, materials);
+            this.addTournamentHall(furnitureWidth, furnitureDepth, wood, stones);
             this.addTableContacts(
                 furnitureWidth,
                 furnitureDepth,
@@ -712,7 +712,6 @@ export class RoomScene extends Group {
         depth: number,
         wood: Texture,
         stones: BufferGeometry,
-        stoneMaterials: readonly [MeshStandardMaterial, MeshStandardMaterial],
     ): void {
         const floorHeight = -tableHeight;
         this.addTable(width, depth, floorHeight, wood);
@@ -831,7 +830,6 @@ export class RoomScene extends Group {
             wallDistance,
             wood,
             stones,
-            stoneMaterials,
         );
     }
 
@@ -846,7 +844,6 @@ export class RoomScene extends Group {
         wallDistance: number,
         wood: Texture,
         stones: BufferGeometry,
-        stoneMaterials: readonly [MeshStandardMaterial, MeshStandardMaterial],
     ): void {
         const tableTop: Placement[] = [];
         const legs: Placement[] = [];
@@ -984,8 +981,13 @@ export class RoomScene extends Group {
             [boardSide, boardSide, top, boardSide, boardSide, boardSide],
             boards,
         );
-        this.instances(stones, stoneMaterials[0], playedStones[0]);
-        this.instances(stones, stoneMaterials[1], playedStones[1]);
+        // Other players' stones keep their own look: the player's theme only changes their own
+        // board and stones.
+        const hallBlack = new MeshStandardMaterial({ color: "#1c1d1f", roughness: 0.45 });
+        const hallWhite = new MeshStandardMaterial({ color: "#ebe9e3", roughness: 0.4 });
+        this.materials.push(hallBlack, hallWhite);
+        this.instances(stones, hallBlack, playedStones[0]);
+        this.instances(stones, hallWhite, playedStones[1]);
         // The same bowl and lid as the player's own, with fewer segments for the far tables.
         const bowlGeometry = this.keep(hallVessel(bowlProfile, bowlHeightScale));
         const lidGeometry = this.keep(hallVessel(lidProfile));
