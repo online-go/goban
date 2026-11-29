@@ -34,7 +34,7 @@ import {
 } from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import type { ThreeBoardStyle } from "../ThreeConfig";
-import { bowlHeightRatio, floorBoardFeet, roomLayout, type Bounds } from "./projection";
+import { floorBoardFeet, roomLayout, type Bounds } from "./projection";
 
 import type { JGOFClock } from "../../engine";
 import { RoomClock } from "./roomClock";
@@ -50,6 +50,16 @@ import {
     windowTexture,
 } from "./roomTextures";
 import { bowlStonePile, lidStonePile } from "./stonePiles";
+import {
+    bowlFloorRatio,
+    bowlFootRatio,
+    bowlHeightScale,
+    bowlInnerStart,
+    bowlProfile,
+    bowlRimRatio,
+    lidFootRatio,
+    lidProfile,
+} from "./vessels";
 
 // At the scale of a full-size goban, 34 units is about 74 cm.
 const tableHeight = 34;
@@ -74,39 +84,6 @@ function noise(n: number): number {
     const s = Math.sin(n * 12.9898 + 78.233) * 43758.5453;
     return s - Math.floor(s);
 }
-
-const bowlFootRatio = 0.44;
-const lidFootRatio = 0.51;
-
-export const bowlHeightScale = bowlHeightRatio / 0.78;
-export const bowlProfile = [
-    [0, 0],
-    [bowlFootRatio, 0],
-    [0.59, 0.05],
-    [0.76, 0.22],
-    [0.9, 0.42],
-    [0.99, 0.68],
-    [1, 0.75],
-    [0.97, 0.78],
-    [0.91, 0.77],
-    [0.88, 0.69],
-    [0.81, 0.51],
-    [0.72, 0.36],
-    [0.58, 0.25],
-    [0, 0.25],
-] as const;
-export const lidProfile = [
-    [0, 0],
-    [lidFootRatio, 0],
-    [0.73, 0.06],
-    [0.92, 0.18],
-    [1, 0.29],
-    [0.98, 0.33],
-    [0.89, 0.32],
-    [0.79, 0.23],
-    [0.61, 0.16],
-    [0, 0.16],
-] as const;
 
 /**
  * A stone pile turned half way about the vertical axis, so the overflow on the table lies on the
@@ -217,7 +194,7 @@ export class RoomScene extends Group {
             const bowlDistance = Math.hypot(dx, row - separation);
             const lidDistance = Math.hypot(dx, row + separation);
             const bowl = MathUtils.smoothstep(bowlDistance, radius * bowlFootRatio, radius * 1.21);
-            const lid = MathUtils.smoothstep(lidDistance, radius * lidFootRatio, radius * 1.11);
+            const lid = MathUtils.smoothstep(lidDistance, radius * lidFootRatio, radius * 0.93);
             return 0.12 + 0.88 * Math.min(bowl, lid);
         };
         this.materials = [vessels];
@@ -245,9 +222,8 @@ export class RoomScene extends Group {
         // with depth below the rim, so the bowl reads as a deep cavity. It fades to a tenth as
         // the bowl empties (see updateBowls).
         const bowlProfileLength = bowlProfile.length;
-        const bowlInnerStart = 8;
-        const rimHeight = 0.78 * radius * bowlHeightScale;
-        const innerFloor = 0.25 * radius * bowlHeightScale;
+        const rimHeight = bowlRimRatio * radius * bowlHeightScale;
+        const innerFloor = bowlFloorRatio * radius * bowlHeightScale;
         const bowlPositions = bowl.getAttribute("position");
         for (let i = 0; i < bowlPositions.count; i++) {
             const y = bowlPositions.getY(i);
@@ -259,7 +235,7 @@ export class RoomScene extends Group {
         }
         shadeSurface(
             lid,
-            (_x, y) => 0.61 + 0.39 * MathUtils.smoothstep(y, radius * 0.07, radius * 0.29),
+            (_x, y) => 0.61 + 0.39 * MathUtils.smoothstep(y, radius * 0.06, radius * 0.25),
         );
         for (const color of [0, 1] as const) {
             const direction = color === 0 ? 1 : -1;
