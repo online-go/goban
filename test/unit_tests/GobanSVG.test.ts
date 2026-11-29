@@ -1250,3 +1250,40 @@ test("restores the SVG theme after leaving a board view", () => {
     goban.destroy();
     host.remove();
 });
+
+test("a board view fills the size it is given, and the SVG board gets its own size back", () => {
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const goban = new SVGRenderer({
+        board_div: host,
+        interactive: true,
+        square_size: 20,
+        width: 9,
+        height: 9,
+    });
+    const view = {
+        element: document.createElement("canvas"),
+        invalidate: jest.fn(),
+        invalidateHover: jest.fn(),
+        setTheme: jest.fn(),
+        pick: jest.fn(),
+        unproject: jest.fn(),
+        dispose: jest.fn(),
+    };
+    goban.setBoardViewSize(800, 500);
+    expect(host.style.width).not.toBe("800px");
+
+    goban.switchBoardView(view);
+    expect(host.style.width).toBe("800px");
+    expect(host.style.height).toBe("500px");
+    goban.redraw(true);
+    expect(host.style.width).toBe("800px");
+
+    goban.switchBoardView();
+    const metrics = goban.computeMetrics();
+    expect(host.style.width).toBe(`${metrics.width}px`);
+    expect(host.style.height).toBe(`${metrics.height}px`);
+
+    goban.destroy();
+    host.remove();
+});
