@@ -351,23 +351,25 @@ function drawWindow(): HTMLCanvasElement {
 }
 
 /** A small goban with a mid-game position, for background tournament tables. */
-export function miniBoardTexture(seed: number): CanvasTexture {
-    const canvas = cachedTextureCanvas(`miniBoardTexture/${seed}`, () => drawMiniBoard(seed));
+export function miniBoardTexture(): CanvasTexture {
+    const canvas = cachedTextureCanvas("miniBoardTexture", drawMiniBoard);
     const texture = new CanvasTexture(canvas);
     texture.colorSpace = SRGBColorSpace;
     texture.anisotropy = 4;
     return texture;
 }
 
-function drawMiniBoard(seed: number): HTMLCanvasElement {
-    const size = 256;
+/** An empty 19x19 board with star points; the background tables place real stones on it. */
+function drawMiniBoard(): HTMLCanvasElement {
+    const size = 512;
     const context = canvasContext(size, size);
     context.fillStyle = "#dcb675";
     context.fillRect(0, 0, size, size);
-    const margin = 14;
+    // The same margin as the player's board: 1.17 of 20.34 units.
+    const margin = (size * 1.17) / 20.34;
     const step = (size - 2 * margin) / 18;
     context.strokeStyle = "rgba(40,30,20,0.75)";
-    context.lineWidth = 1;
+    context.lineWidth = 1.5;
     for (let i = 0; i < 19; i++) {
         const p = margin + i * step;
         context.beginPath();
@@ -377,14 +379,15 @@ function drawMiniBoard(seed: number): HTMLCanvasElement {
         context.lineTo(p, size - margin);
         context.stroke();
     }
-    for (let i = 0; i < 60; i++) {
-        const x = Math.floor(hash(seed * 97 + i) * 19);
-        const y = Math.floor(hash(seed * 53 + i * 3.1) * 19);
-        context.fillStyle = i % 2 ? "#f2f0ea" : "#1d1d1f";
-        context.beginPath();
-        context.arc(margin + x * step, margin + y * step, step * 0.46, 0, Math.PI * 2);
-        context.fill();
+    context.fillStyle = "rgba(40,30,20,0.85)";
+    for (const x of [3, 9, 15]) {
+        for (const y of [3, 9, 15]) {
+            context.beginPath();
+            context.arc(margin + x * step, margin + y * step, 3.5, 0, Math.PI * 2);
+            context.fill();
+        }
     }
+    addGrain(context, 0.04, 6.3);
     return context.canvas;
 }
 
@@ -574,4 +577,29 @@ function drawContactShadow(): HTMLCanvasElement {
     context.fillStyle = gradient;
     context.fillRect(0, 0, size, size);
     return context.canvas;
+}
+
+/** A shared face for the background tables' clocks: two time displays, like the main clock. */
+export function hallClockTexture(): CanvasTexture {
+    const canvas = cachedTextureCanvas("hallClockTexture", () => {
+        const context = canvasContext(384, 128);
+        context.fillStyle = "#1c2121";
+        context.fillRect(0, 0, 384, 128);
+        context.textAlign = "center";
+        context.textBaseline = "middle";
+        for (const [center, time, lit] of [
+            [98, "14:52", true],
+            [286, "17:08", false],
+        ] as const) {
+            context.fillStyle = lit ? "#d5ddbb" : "#acb89e";
+            context.fillRect(center - 86, 27, 172, 89);
+            context.fillStyle = "#202819";
+            context.font = "42px monospace";
+            context.fillText(time, center, 73, 158);
+        }
+        return context.canvas;
+    });
+    const texture = new CanvasTexture(canvas);
+    texture.colorSpace = SRGBColorSpace;
+    return texture;
 }

@@ -22,6 +22,7 @@ import {
     Group,
     InstancedMesh,
     LatheGeometry,
+    type Material,
     MathUtils,
     Mesh,
     MeshBasicMaterial,
@@ -44,6 +45,7 @@ import {
     contactShadowTexture,
     contactTexture,
     hallFloorTexture,
+    hallClockTexture,
     miniBoardTexture,
     plasterTexture,
     scrollTexture,
@@ -94,6 +96,64 @@ const lidSeatRatio = 0.224;
 /** Height and radius of the flat stone surface in a hall table's open bowl. */
 const hallStoneFill = 2.9;
 const hallStoneFillRadius = 2.75;
+
+/** The background tables' boards: 19x19, sized and as thick as the player's tabletop board. */
+const hallBoardSize = 18 + 2 * 1.17;
+const hallBoardThickness = 0.36;
+/**
+ * Common openings for the background games, as [column, row] from the top left, black first:
+ * 4-4 points, the Chinese opening, 3-4 points with approaches, and a mixed one with a pincer.
+ */
+const hallOpenings: readonly (readonly [number, number])[][] = [
+    [
+        [15, 3],
+        [3, 3],
+        [15, 15],
+        [3, 15],
+        [15, 9],
+        [9, 15],
+        [5, 2],
+        [13, 16],
+        [2, 9],
+        [16, 13],
+    ],
+    [
+        [15, 3],
+        [3, 15],
+        [16, 15],
+        [3, 2],
+        [16, 9],
+        [13, 16],
+        [11, 15],
+        [14, 13],
+        [5, 16],
+        [2, 5],
+    ],
+    [
+        [15, 2],
+        [2, 15],
+        [16, 15],
+        [3, 3],
+        [13, 16],
+        [14, 4],
+        [12, 2],
+        [16, 13],
+        [5, 2],
+        [2, 9],
+    ],
+    [
+        [15, 3],
+        [3, 16],
+        [15, 16],
+        [2, 3],
+        [16, 10],
+        [4, 4],
+        [13, 16],
+        [2, 14],
+        [5, 15],
+        [9, 3],
+    ],
+];
 
 /** A bowl or lid for the background tables: the real profile, turned with fewer segments. */
 function hallVessel(
@@ -222,7 +282,7 @@ export class RoomScene extends Group {
         if (style === "floor") {
             this.addTatamiRoom(furnitureWidth, furnitureDepth, width, depth, vesselAmbient, wood);
         } else {
-            this.addTournamentHall(furnitureWidth, furnitureDepth, wood);
+            this.addTournamentHall(furnitureWidth, furnitureDepth, wood, stones, materials);
             this.addTableContacts(
                 furnitureWidth,
                 furnitureDepth,
@@ -647,7 +707,13 @@ export class RoomScene extends Group {
      * A bright tournament hall: light plank floor, off-white walls with a row of windows, and
      * rows of tables with games in progress around the player's own table.
      */
-    private addTournamentHall(width: number, depth: number, wood: Texture): void {
+    private addTournamentHall(
+        width: number,
+        depth: number,
+        wood: Texture,
+        stones: BufferGeometry,
+        stoneMaterials: readonly [MeshStandardMaterial, MeshStandardMaterial],
+    ): void {
         const floorHeight = -tableHeight;
         this.addTable(width, depth, floorHeight, wood);
         const columnStep = width + 16;
@@ -764,6 +830,8 @@ export class RoomScene extends Group {
             halfWidth,
             wallDistance,
             wood,
+            stones,
+            stoneMaterials,
         );
     }
 
@@ -777,10 +845,13 @@ export class RoomScene extends Group {
         halfWidth: number,
         wallDistance: number,
         wood: Texture,
+        stones: BufferGeometry,
+        stoneMaterials: readonly [MeshStandardMaterial, MeshStandardMaterial],
     ): void {
         const tableTop: Placement[] = [];
         const legs: Placement[] = [];
-        const boards: Placement[][] = [[], [], []];
+        const boards: Placement[] = [];
+        const playedStones: [Placement[], Placement[]] = [[], []];
         const openBowls: Placement[] = [];
         const closedBowls: Placement[] = [];
         const upturnedLids: Placement[] = [];
@@ -812,13 +883,30 @@ export class RoomScene extends Group {
                 }
                 if (noise(seed) > 0.18) {
                     const turn = noise(seed + 1) * 0.12 - 0.06;
-                    boards[Math.floor(noise(seed + 2) * 3)].push([x, 0.75, z, turn]);
+                    boards.push([x, hallBoardThickness / 2, z, turn]);
+                    // The first moves of a common opening, a few to a dozen deep.
+                    const opening = hallOpenings[Math.floor(noise(seed + 2) * hallOpenings.length)];
+                    const moves = Math.min(opening.length, 3 + Math.floor(noise(seed + 3) * 10));
+                    const cos = Math.cos(turn);
+                    const sin = Math.sin(turn);
+                    for (let move = 0; move < moves; move++) {
+                        // Mirror some games so the same opening doesn't repeat across the hall.
+                        const [column, row] = opening[move];
+                        const u = (noise(seed + 4) < 0.5 ? column : 18 - column) - 9;
+                        const v = row - 9;
+                        playedStones[move % 2].push([
+                            x + u * cos + v * sin,
+                            hallBoardThickness,
+                            z - u * sin + v * cos,
+                            noise(seed + move) * Math.PI * 2,
+                        ]);
+                    }
                     // A game in progress: open bowls, lids upturned beside the clock for captures.
                     openBowls.push([x - 15, 0, z + 7], [x - 15, 0, z - 7]);
                     blackStones.push([x - 15, hallStoneFill, z + 7]);
                     whiteStones.push([x - 15, hallStoneFill, z - 7]);
                     upturnedLids.push([x + 15, 0, z + 7.5], [x + 15, 0, z - 7.5]);
-                    clocks.push([x + 15.5, 1.75, z, Math.PI / 2 + turn]);
+                    clocks.push([x + 15.5, 0, z, Math.PI / 2 + turn]);
                 } else {
                     // An empty table: the bowls wait with their lids on.
                     closedBowls.push([x - 15, 0, z + 7], [x - 15, 0, z - 7]);
@@ -853,7 +941,7 @@ export class RoomScene extends Group {
         });
         const boardSide = new MeshStandardMaterial({ color: "#c49a5c", roughness: 0.7 });
         const bowl = new MeshStandardMaterial({ color: "#6a3a22", roughness: 0.45 });
-        const clock = new MeshStandardMaterial({ color: "#26282b", roughness: 0.5 });
+        const clock = new MeshStandardMaterial({ color: "#303738", roughness: 0.56 });
         const chair = new MeshStandardMaterial({
             color: "#4b5662",
             roughness: 0.75,
@@ -882,19 +970,22 @@ export class RoomScene extends Group {
             tableTop,
         );
         this.instances(this.keep(new BoxGeometry(1.2, legHeight, 1.2)), metal, legs);
-        const boardGeometry = this.keep(new BoxGeometry(21.5, 1.5, 23));
-        boards.forEach((placements, variant) => {
-            const map = miniBoardTexture(variant + 1);
-            this.textures.push(map);
-            const top = new MeshStandardMaterial({ map, roughness: 0.6 });
-            this.materials.push(top);
-            // Box faces: +x, -x, +y (top), -y, +z, -z.
-            this.instances(
-                boardGeometry,
-                [boardSide, boardSide, top, boardSide, boardSide, boardSide],
-                placements,
-            );
-        });
+        // The same size and thickness as the player's own tabletop board.
+        const boardGeometry = this.keep(
+            new BoxGeometry(hallBoardSize, hallBoardThickness, hallBoardSize),
+        );
+        const map = miniBoardTexture();
+        this.textures.push(map);
+        const top = new MeshStandardMaterial({ map, roughness: 0.6 });
+        this.materials.push(top);
+        // Box faces: +x, -x, +y (top), -y, +z, -z.
+        this.instances(
+            boardGeometry,
+            [boardSide, boardSide, top, boardSide, boardSide, boardSide],
+            boards,
+        );
+        this.instances(stones, stoneMaterials[0], playedStones[0]);
+        this.instances(stones, stoneMaterials[1], playedStones[1]);
         // The same bowl and lid as the player's own, with fewer segments for the far tables.
         const bowlGeometry = this.keep(hallVessel(bowlProfile, bowlHeightScale));
         const lidGeometry = this.keep(hallVessel(lidProfile));
@@ -912,7 +1003,21 @@ export class RoomScene extends Group {
         this.instances(lidGeometry, bowl, upturnedLids);
         this.instances(fill, blackFill, blackStones);
         this.instances(fill, whiteFill, whiteStones);
-        this.instances(this.keep(new BoxGeometry(9, 3.5, 4.5)), clock, clocks);
+        // The main table's clock: a rounded case with a two-display face, shared by all tables.
+        this.instances(
+            this.keep(new RoundedBoxGeometry(6.4, 0.93, 2.48, 2, 0.18).translate(0, 0.465, 0)),
+            clock,
+            clocks,
+        );
+        const clockFace = hallClockTexture();
+        this.textures.push(clockFace);
+        const faceMaterial = new MeshBasicMaterial({ map: clockFace });
+        this.materials.push(faceMaterial);
+        this.instances(
+            this.keep(new PlaneGeometry(5.93, 2.02).rotateX(-Math.PI / 2).translate(0, 0.935, 0)),
+            faceMaterial,
+            clocks,
+        );
         this.instances(seatGeometry, chair, seats);
         this.instances(backGeometry, chair, backs);
         this.instances(this.keep(new BoxGeometry(0.9, 18, 0.9)), metal, chairLegs);
@@ -920,7 +1025,7 @@ export class RoomScene extends Group {
 
     private instances(
         geometry: BufferGeometry,
-        material: MeshStandardMaterial | MeshStandardMaterial[],
+        material: Material | Material[],
         placements: readonly Placement[],
     ): void {
         if (!placements.length) {
