@@ -16,6 +16,7 @@
 
 import {
     BoxGeometry,
+    CircleGeometry,
     CylinderGeometry,
     Float32BufferAttribute,
     Group,
@@ -33,6 +34,7 @@ import {
     type Texture,
 } from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { ThreeBoardStyle } from "../ThreeConfig";
 import { floorBoardFeet, roomLayout, type Bounds } from "./projection";
 
@@ -83,6 +85,25 @@ function wallOcclusion(x: number, y: number, span: number, height: number): numb
 function noise(n: number): number {
     const s = Math.sin(n * 12.9898 + 78.233) * 43758.5453;
     return s - Math.floor(s);
+}
+
+/** Radius of the player's bowls; the hall tables use the same size. */
+const vesselRadius = 3.45;
+/** Where an upturned lid's underside rests on the bowl's lip, in profile units. */
+const lidSeatRatio = 0.224;
+/** Height and radius of the flat stone surface in a hall table's open bowl. */
+const hallStoneFill = 2.9;
+const hallStoneFillRadius = 2.75;
+
+/** A bowl or lid for the background tables: the real profile, turned with fewer segments. */
+function hallVessel(
+    profile: ReadonlyArray<readonly [number, number]>,
+    heightScale = 1,
+): LatheGeometry {
+    return new LatheGeometry(
+        profile.map(([r, h]) => new Vector2(r * vesselRadius, h * vesselRadius * heightScale)),
+        20,
+    );
 }
 
 /**
@@ -760,7 +781,11 @@ export class RoomScene extends Group {
         const tableTop: Placement[] = [];
         const legs: Placement[] = [];
         const boards: Placement[][] = [[], [], []];
-        const bowls: Placement[] = [];
+        const openBowls: Placement[] = [];
+        const closedBowls: Placement[] = [];
+        const upturnedLids: Placement[] = [];
+        const blackStones: Placement[] = [];
+        const whiteStones: Placement[] = [];
         const clocks: Placement[] = [];
         const seats: Placement[] = [];
         const backs: Placement[] = [];
@@ -788,8 +813,15 @@ export class RoomScene extends Group {
                 if (noise(seed) > 0.18) {
                     const turn = noise(seed + 1) * 0.12 - 0.06;
                     boards[Math.floor(noise(seed + 2) * 3)].push([x, 0.75, z, turn]);
-                    bowls.push([x - 15, 1.6, z + 7], [x - 15, 1.6, z - 7]);
+                    // A game in progress: open bowls, lids upturned beside the clock for captures.
+                    openBowls.push([x - 15, 0, z + 7], [x - 15, 0, z - 7]);
+                    blackStones.push([x - 15, hallStoneFill, z + 7]);
+                    whiteStones.push([x - 15, hallStoneFill, z - 7]);
+                    upturnedLids.push([x + 15, 0, z + 7.5], [x + 15, 0, z - 7.5]);
                     clocks.push([x + 15.5, 1.75, z, Math.PI / 2 + turn]);
+                } else {
+                    // An empty table: the bowls wait with their lids on.
+                    closedBowls.push([x - 15, 0, z + 7], [x - 15, 0, z - 7]);
                 }
                 for (const side of [-1, 1]) {
                     if (noise(seed + side * 5) < 0.25) {
@@ -863,7 +895,23 @@ export class RoomScene extends Group {
                 placements,
             );
         });
-        this.instances(this.keep(new CylinderGeometry(2.6, 2.1, 3.2, 20)), bowl, bowls);
+        // The same bowl and lid as the player's own, with fewer segments for the far tables.
+        const bowlGeometry = this.keep(hallVessel(bowlProfile, bowlHeightScale));
+        const lidGeometry = this.keep(hallVessel(lidProfile));
+        const seatedLid = hallVessel(lidProfile)
+            .rotateX(Math.PI)
+            .translate(0, (bowlRimRatio * bowlHeightScale + lidSeatRatio) * vesselRadius, 0);
+        const closedGeometry = this.keep(mergeGeometries([bowlGeometry.clone(), seatedLid]));
+        seatedLid.dispose();
+        const fill = this.keep(new CircleGeometry(hallStoneFillRadius, 20).rotateX(-Math.PI / 2));
+        const blackFill = new MeshStandardMaterial({ color: "#1e1f21", roughness: 0.4 });
+        const whiteFill = new MeshStandardMaterial({ color: "#e9e6de", roughness: 0.45 });
+        this.materials.push(blackFill, whiteFill);
+        this.instances(bowlGeometry, bowl, openBowls);
+        this.instances(closedGeometry, bowl, closedBowls);
+        this.instances(lidGeometry, bowl, upturnedLids);
+        this.instances(fill, blackFill, blackStones);
+        this.instances(fill, whiteFill, whiteStones);
         this.instances(this.keep(new BoxGeometry(9, 3.5, 4.5)), clock, clocks);
         this.instances(seatGeometry, chair, seats);
         this.instances(backGeometry, chair, backs);
