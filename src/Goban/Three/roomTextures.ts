@@ -74,7 +74,11 @@ function drawContact(
     depth: number,
     ambient: (x: number, z: number) => number,
 ): HTMLCanvasElement {
-    const context = canvasContext(320, 192);
+    // About eight texels per unit, so tight shadow edges stay smooth.
+    const context = canvasContext(
+        Math.min(1024, Math.ceil(width * 8)),
+        Math.min(1024, Math.ceil(depth * 8)),
+    );
     const image = context.createImageData(context.canvas.width, context.canvas.height);
     for (let y = 0; y < image.height; y++) {
         for (let x = 0; x < image.width; x++) {

@@ -84,10 +84,18 @@ export function roomLayout(bounds: Bounds, style: ThreeBoardStyle = "tabletop") 
     const tabletop = style === "tabletop";
     const side = width / 2 + radius + 0.34 + (thickness + legHeight) * 0.27;
     const separation = radius * (tabletop ? 1.66 : 1.24);
+    const reference = boardDimensions({ left: 0, top: 0, right: 18, bottom: 18 }, style);
+    const referenceSide =
+        reference.width / 2 + radius + 0.34 + (reference.thickness + reference.legHeight) * 0.27;
     return {
         tabletop,
-        furnitureWidth: Math.max(width, 2 * (side + radius)) + (tabletop ? 7.4 : 1.4),
-        furnitureDepth: Math.max(depth, 2 * (separation + radius)) + (tabletop ? 9.4 : 1.4),
+        // The table and the room around it are sized for a 19x19 board (or the board, when it is
+        // larger), so they don't shrink with a smaller game.
+        furnitureWidth:
+            Math.max(width, reference.width, 2 * (Math.max(side, referenceSide) + radius)) +
+            (tabletop ? 7.4 : 1.4),
+        furnitureDepth:
+            Math.max(depth, reference.depth, 2 * (separation + radius)) + (tabletop ? 9.4 : 1.4),
         width,
         depth,
         radius,

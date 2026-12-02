@@ -31,7 +31,7 @@ import {
     PlaneGeometry,
     Vector2,
     Vector3,
-    type BufferGeometry,
+    BufferGeometry,
     type Texture,
 } from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
@@ -166,6 +166,101 @@ function hallVessel(
     );
 }
 
+/** Where the player's own table sets its bowls, for a hall board (see roomLayout). */
+const hallVesselSide = hallBoardSize / 2 + vesselRadius + 0.34 + hallBoardThickness * 0.27;
+const hallVesselSeparation = vesselRadius * 1.66;
+
+/**
+ * A background table's black bowl, black lid, white bowl and white lid, placed as on the player's
+ * table, each moved up to about two centimetres, never towards the board.
+ */
+function hallVessels(x: number, z: number, seed: number): [number, number, number][] {
+    return [
+        [1, 1],
+        [1, -1],
+        [-1, -1],
+        [-1, 1],
+    ].map(([side, row], i) => [
+        x + side * (hallVesselSide + noise(seed + 20 + i) * 0.8),
+        0,
+        z + row * hallVesselSeparation + (noise(seed + 30 + i) - 0.5) * 1.2,
+    ]);
+}
+
+/**
+ * Vertex light for a bowl, as on the player's own: brighter towards the rim outside, darker with
+ * depth inside.
+ */
+function shadeHallBowl(geometry: BufferGeometry, profileLength: number): BufferGeometry {
+    const radius = vesselRadius;
+    const rimHeight = bowlRimRatio * radius * bowlHeightScale;
+    const innerFloor = bowlFloorRatio * radius * bowlHeightScale;
+    const positions = geometry.getAttribute("position");
+    const colors: number[] = [];
+    for (let i = 0; i < positions.count; i++) {
+        const y = positions.getY(i);
+        const light =
+            i % profileLength >= bowlInnerStart
+                ? 0.95 -
+                  0.9 * MathUtils.smoothstep((rimHeight - y) / (rimHeight - innerFloor), 0.02, 0.85)
+                : 0.5 + 0.5 * MathUtils.smoothstep(y, radius * 0.12, radius * 0.94);
+        colors.push(light, light, light);
+    }
+    geometry.setAttribute("color", new Float32BufferAttribute(colors, 3));
+    return geometry;
+}
+
+/** Vertex light for a lid, as on the player's own. */
+function shadeHallLid(geometry: BufferGeometry): BufferGeometry {
+    return shadeSurface(
+        geometry,
+        (_x, y) => 0.61 + 0.39 * MathUtils.smoothstep(y, vesselRadius * 0.06, vesselRadius * 0.25),
+    );
+}
+
+/**
+ * A flat shadow under a square (or a rectangle, given its half depth) of the given half size: darkest under it, fading to nothing over
+ * `fade` beyond its edge. Black with the darkness in the vertex alpha.
+ */
+function squareShadow(half: number, fade: number, halfDepth = half): BufferGeometry {
+    const rings: [number, number][] = [
+        [0, 0.55],
+        [fade * 0.35, 0.22],
+        [fade, 0],
+    ];
+    const positions: number[] = [];
+    const colors: number[] = [];
+    for (const [out, alpha] of rings) {
+        const h = half + out;
+        const d = halfDepth + out;
+        for (const [x, z] of [
+            [-h, -d],
+            [h, -d],
+            [h, d],
+            [-h, d],
+        ]) {
+            positions.push(x, 0.006, z);
+            colors.push(0, 0, 0, alpha);
+        }
+    }
+    // The square under the board, then a band between each ring and the next, all facing up.
+    const index = [0, 2, 1, 0, 3, 2];
+    for (let ring = 0; ring < rings.length - 1; ring++) {
+        const inner = ring * 4;
+        const outer = inner + 4;
+        for (let side = 0; side < 4; side++) {
+            const next = (side + 1) % 4;
+            index.push(inner + side, outer + next, outer + side);
+            index.push(inner + side, inner + next, outer + next);
+        }
+    }
+    const geometry = new BufferGeometry();
+    geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
+    geometry.setAttribute("color", new Float32BufferAttribute(colors, 4));
+    geometry.setIndex(index);
+    return geometry;
+}
+
 /**
  * A stone pile turned half way about the vertical axis, so the overflow on the table lies on the
  * far side of the other player's lid too.
@@ -212,6 +307,15 @@ export class RoomScene extends Group {
     /** Contact shadows under captured stones, shown in step with each lid's stone count. */
     private readonly lidShadows: InstancedMesh[] = [];
     private readonly textures: Texture[] = [];
+    /** Contact shadow layers, redrawn when the key light turns. */
+    private readonly contacts: {
+        material: MeshBasicMaterial;
+        width: number;
+        depth: number;
+        ambient: (x: number, z: number) => number;
+        ambientInputs: readonly number[];
+    }[] = [];
+    private lightDirection: [number, number] = [0, 0];
     /** Solid fixtures on each wall, with the wall's position and inward normal. */
     private readonly fixtures: { group: Group; x: number; z: number; nx: number; nz: number }[] =
         [];
@@ -280,7 +384,15 @@ export class RoomScene extends Group {
         };
         this.materials = [vessels];
         if (style === "floor") {
-            this.addTatamiRoom(furnitureWidth, furnitureDepth, width, depth, vesselAmbient, wood);
+            this.addTatamiRoom(
+                furnitureWidth,
+                furnitureDepth,
+                width,
+                depth,
+                vesselAmbient,
+                [side, separation, radius],
+                wood,
+            );
         } else {
             this.addTournamentHall(furnitureWidth, furnitureDepth, wood, stones);
             this.addTableContacts(
@@ -288,8 +400,11 @@ export class RoomScene extends Group {
                 furnitureDepth,
                 (x, z) => {
                     const edge = rectangleDistance(x, z, width, depth);
-                    const board = 0.18 + 0.82 * MathUtils.smoothstep(edge, -0.24, 0.72);
-                    return Math.min(board, vesselAmbient(x, z));
+                    const board = 0.18 + 0.82 * MathUtils.smoothstep(edge, -0.12, 0.36);
+                    // A lighter, tighter shadow under the clock (6.4 by 2.48, see RoomClock).
+                    const clockEdge = rectangleDistance(x + side, z, 6.4, 2.48);
+                    const clock = 0.5 + 0.5 * MathUtils.smoothstep(clockEdge, -0.08, 0.24);
+                    return Math.min(board, clock, vesselAmbient(x, z));
                 },
                 [width, depth, side, separation, radius],
             );
@@ -353,6 +468,7 @@ export class RoomScene extends Group {
         boardWidth: number,
         boardDepth: number,
         vesselAmbient: (x: number, z: number) => number,
+        vesselInputs: readonly number[],
         wood: Texture,
     ): void {
         const span = Math.max(boardWidth, boardDepth);
@@ -391,19 +507,24 @@ export class RoomScene extends Group {
             const wallContact =
                 (1 - 0.66 * Math.exp(-Math.min(backGap, frontGap) / 7)) *
                 (1 - 0.66 * Math.exp(-sideGap / 7));
-            const edgeDistance = rectangleDistance(x, roomZ, boardWidth, boardDepth);
-            const slabAmbient = 0.08 + 0.92 * MathUtils.smoothstep(edgeDistance, -1.4, 2.5);
-            const footDistance = Math.hypot(Math.abs(x) - feet.x, Math.abs(roomZ) - feet.z);
-            const footAmbient =
-                0.22 +
-                0.78 * MathUtils.smoothstep(footDistance, 0.35 * feet.radius, 1.9 * feet.radius);
-            return (
-                0.85 *
-                falloff *
-                wallContact *
-                Math.min(slabAmbient, footAmbient, vesselAmbient(x, roomZ))
-            );
+            return 0.85 * falloff * wallContact;
         });
+        // Contact shadows under the board, its feet and the bowls, in a texture: the floor's
+        // vertices are too far apart for their tight edges.
+        this.addTableContacts(
+            furnitureWidth + 8,
+            furnitureDepth + 8,
+            (x, z) => {
+                const edgeDistance = rectangleDistance(x, z, boardWidth, boardDepth);
+                const slabAmbient = 0.45 + 0.55 * MathUtils.smoothstep(edgeDistance, -3, 1.4);
+                const footDistance = Math.hypot(Math.abs(x) - feet.x, Math.abs(z) - feet.z);
+                const footAmbient =
+                    0.4 +
+                    0.6 * MathUtils.smoothstep(footDistance, 0.35 * feet.radius, 1.9 * feet.radius);
+                return Math.min(slabAmbient, footAmbient, vesselAmbient(x, z));
+            },
+            [-1, boardWidth, boardDepth, feet.radius, ...vesselInputs],
+        );
         this.place(floorGeometry, floor, 0, 0, floorCenter).castShadow = false;
 
         const wallHeight = 80;
@@ -898,15 +1019,18 @@ export class RoomScene extends Group {
                             noise(seed + move) * Math.PI * 2,
                         ]);
                     }
-                    // A game in progress: open bowls, lids upturned beside the clock for captures.
-                    openBowls.push([x - 15, 0, z + 7], [x - 15, 0, z - 7]);
-                    blackStones.push([x - 15, hallStoneFill, z + 7]);
-                    whiteStones.push([x - 15, hallStoneFill, z - 7]);
-                    upturnedLids.push([x + 15, 0, z + 7.5], [x + 15, 0, z - 7.5]);
-                    clocks.push([x + 15.5, 0, z, Math.PI / 2 + turn]);
+                    // A game in progress, set out like the player's own table: each player's bowl
+                    // and upturned lid on their right, the clock between white's.
+                    const [black, blackLid, white, whiteLid] = hallVessels(x, z, seed);
+                    openBowls.push(black, white);
+                    blackStones.push([black[0], hallStoneFill, black[2]]);
+                    whiteStones.push([white[0], hallStoneFill, white[2]]);
+                    upturnedLids.push(blackLid, whiteLid);
+                    clocks.push([x - hallVesselSide, 0, z, (noise(seed + 6) - 0.5) * 0.2]);
                 } else {
                     // An empty table: the bowls wait with their lids on.
-                    closedBowls.push([x - 15, 0, z + 7], [x - 15, 0, z - 7]);
+                    const [black, , white] = hallVessels(x, z, seed);
+                    closedBowls.push(black, white);
                 }
                 for (const side of [-1, 1]) {
                     if (noise(seed + side * 5) < 0.25) {
@@ -936,8 +1060,18 @@ export class RoomScene extends Group {
             roughness: 0.45,
             metalness: 0.5,
         });
-        const boardSide = new MeshStandardMaterial({ color: "#c49a5c", roughness: 0.7 });
-        const bowl = new MeshStandardMaterial({ color: "#6a3a22", roughness: 0.45 });
+        const boardSide = new MeshStandardMaterial({
+            color: "#c49a5c",
+            roughness: 0.7,
+            vertexColors: true,
+        });
+        // The player's bowl material, so both are lit and grained alike.
+        const bowl = new MeshStandardMaterial({
+            map: wood,
+            color: "#774831",
+            roughness: 0.62,
+            vertexColors: true,
+        });
         const clock = new MeshStandardMaterial({ color: "#303738", roughness: 0.56 });
         const chair = new MeshStandardMaterial({
             color: "#4b5662",
@@ -968,8 +1102,13 @@ export class RoomScene extends Group {
         );
         this.instances(this.keep(new BoxGeometry(1.2, legHeight, 1.2)), metal, legs);
         // The same size and thickness as the player's own tabletop board.
+        // The sides darken towards the tabletop, as on the player's own board.
         const boardGeometry = this.keep(
-            new BoxGeometry(hallBoardSize, hallBoardThickness, hallBoardSize),
+            shadeSurface(
+                new BoxGeometry(hallBoardSize, hallBoardThickness, hallBoardSize),
+                (_x, y) =>
+                    1 - 0.45 * Math.exp(-(y + hallBoardThickness / 2) / (hallBoardThickness * 0.4)),
+            ),
         );
         const map = miniBoardTexture();
         this.textures.push(map);
@@ -989,9 +1128,11 @@ export class RoomScene extends Group {
         this.instances(stones, hallBlack, playedStones[0]);
         this.instances(stones, hallWhite, playedStones[1]);
         // The same bowl and lid as the player's own, with fewer segments for the far tables.
-        const bowlGeometry = this.keep(hallVessel(bowlProfile, bowlHeightScale));
-        const lidGeometry = this.keep(hallVessel(lidProfile));
-        const seatedLid = hallVessel(lidProfile)
+        const bowlGeometry = this.keep(
+            shadeHallBowl(hallVessel(bowlProfile, bowlHeightScale), bowlProfile.length),
+        );
+        const lidGeometry = this.keep(shadeHallLid(hallVessel(lidProfile)));
+        const seatedLid = shadeHallLid(hallVessel(lidProfile))
             .rotateX(Math.PI)
             .translate(0, (bowlRimRatio * bowlHeightScale + lidSeatRatio) * vesselRadius, 0);
         const closedGeometry = this.keep(mergeGeometries([bowlGeometry.clone(), seatedLid]));
@@ -1019,6 +1160,52 @@ export class RoomScene extends Group {
             this.keep(new PlaneGeometry(5.93, 2.02).rotateX(-Math.PI / 2).translate(0, 0.935, 0)),
             faceMaterial,
             clocks,
+        );
+        // Soft contact shadows on the tabletops, as under the player's own board and bowls.
+        const roundShadow = contactShadowTexture();
+        this.textures.push(roundShadow);
+        const shadowMaterial = (map: Texture, opacity: number) => {
+            const material = new MeshBasicMaterial({
+                map,
+                transparent: true,
+                depthWrite: false,
+                opacity,
+            });
+            this.materials.push(material);
+            return material;
+        };
+        const shadowPlane = (size: number) =>
+            this.keep(new PlaneGeometry(size, size).rotateX(-Math.PI / 2).translate(0, 0.006, 0));
+        // Geometry, not a texture, so the fade is the same width near and far.
+        const boardShadow = new MeshBasicMaterial({
+            color: "#000000",
+            vertexColors: true,
+            transparent: true,
+            depthWrite: false,
+        });
+        this.materials.push(boardShadow);
+        this.instances(
+            this.keep(squareShadow(hallBoardSize / 2, 0.35)),
+            boardShadow,
+            boards.map(([x, , z, turn]) => [x, 0, z, turn]),
+        );
+        const clockShadow = new MeshBasicMaterial({
+            color: "#000000",
+            vertexColors: true,
+            transparent: true,
+            depthWrite: false,
+            opacity: 0.7,
+        });
+        this.materials.push(clockShadow);
+        this.instances(this.keep(squareShadow(3.2, 0.24, 1.24)), clockShadow, clocks);
+        this.instances(shadowPlane(vesselRadius * 2.2), shadowMaterial(roundShadow, 0.6), [
+            ...openBowls,
+            ...closedBowls,
+        ]);
+        this.instances(
+            shadowPlane(Math.max(...lidProfile.map(([r]) => r)) * vesselRadius * 2),
+            shadowMaterial(roundShadow, 0.45),
+            upturnedLids,
         );
         this.instances(seatGeometry, chair, seats);
         this.instances(backGeometry, chair, backs);
@@ -1053,10 +1240,17 @@ export class RoomScene extends Group {
     ): void {
         // Keep the contact layer inside the flat part of the table's bevel.
         const inset = 0.34;
-        const map = contactTexture(width - inset, depth - inset, ambient, ambientInputs);
-        this.textures.push(map);
-        const material = new MeshBasicMaterial({ map, transparent: true, depthWrite: false });
+        const material = new MeshBasicMaterial({ transparent: true, depthWrite: false });
         this.materials.push(material);
+        const contact = {
+            material,
+            width: width - inset,
+            depth: depth - inset,
+            ambient,
+            ambientInputs,
+        };
+        this.contacts.push(contact);
+        this.drawContact(contact);
         const plane = this.keep(
             new PlaneGeometry(width - inset, depth - inset).rotateX(-Math.PI / 2),
         );
@@ -1065,8 +1259,50 @@ export class RoomScene extends Group {
         this.add(contacts);
     }
 
+    /**
+     * Contact shadows are darkest straight below, but on the side the key light comes from the
+     * floor next to an object is lit directly. Averaging the occlusion with that of points
+     * towards the light shifts the soft shadow away from the light, smoothly at the corners.
+     */
+    private drawContact(contact: (typeof this.contacts)[number]): void {
+        const [lx, lz] = this.lightDirection;
+        const lit = (x: number, z: number) =>
+            (contact.ambient(x, z) +
+                contact.ambient(x + lx * 0.5, z + lz * 0.5) +
+                contact.ambient(x + lx, z + lz)) /
+            3;
+        const map = contactTexture(contact.width, contact.depth, lit, [
+            ...contact.ambientInputs,
+            Math.round(lx * 100),
+            Math.round(lz * 100),
+        ]);
+        const previous = contact.material.map;
+        contact.material.map = map;
+        contact.material.needsUpdate = true;
+        if (previous) {
+            previous.dispose();
+            this.textures.splice(this.textures.indexOf(previous), 1);
+        }
+        this.textures.push(map);
+    }
+
+    /** The key light's horizontal direction, from the room towards the light. */
+    public setLightDirection(x: number, z: number): void {
+        const length = Math.hypot(x, z) || 1;
+        const direction: [number, number] = [x / length, z / length];
+        if (
+            Math.abs(direction[0] - this.lightDirection[0]) < 0.01 &&
+            Math.abs(direction[1] - this.lightDirection[1]) < 0.01
+        ) {
+            return;
+        }
+        this.lightDirection = direction;
+        this.contacts.forEach((contact) => this.drawContact(contact));
+    }
+
     private addTable(width: number, depth: number, floorHeight: number, wood: Texture): void {
-        const table = new MeshStandardMaterial({ map: wood, color: "#825d49", roughness: 0.76 });
+        // The same light wood as the tables around it.
+        const table = new MeshStandardMaterial({ map: wood, color: "#d2b48c", roughness: 0.76 });
         this.materials.push(table);
         this.place(
             this.keep(new RoundedBoxGeometry(width, 0.62, depth, 2, 0.17)),
