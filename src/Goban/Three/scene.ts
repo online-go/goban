@@ -434,6 +434,7 @@ export class BoardScene {
         this.key.target.position.copy(room?.position ?? this.scene.position);
         this.key.position.copy(this.keyOffset).multiplyScalar(room ? 2.5 : 1);
         this.key.position.add(this.key.target.position);
+        room?.setLightDirection(this.keyOffset.x, this.keyOffset.z);
         this.renderer.shadowMap.needsUpdate = !!room;
     }
 
@@ -619,8 +620,8 @@ export class BoardScene {
         surface.position.set(x, 0, y);
         slab.castShadow = slab.receiveShadow = showRoom;
         this.board.add(slab, surface);
-        // Ambient occlusion: a floor goban's sides darken towards the shadowed gap above the floor.
-        occludeNearFloor(slab.geometry, thickness / 2, legHeight ? 0.5 : 0, thickness * 0.4);
+        // Ambient occlusion: the sides darken towards the floor or tabletop they stand on.
+        occludeNearFloor(slab.geometry, thickness / 2, legHeight ? 0.5 : 0.45, thickness * 0.4);
         if (!legHeight) {
             return;
         }
