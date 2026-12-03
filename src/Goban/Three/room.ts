@@ -219,8 +219,9 @@ function shadeHallLid(geometry: BufferGeometry): BufferGeometry {
 }
 
 /**
- * A flat shadow under a square (or a rectangle, given its half depth) of the given half size: darkest under it, fading to nothing over
- * `fade` beyond its edge. Black with the darkness in the vertex alpha.
+ * A flat shadow under a square of the given half size (or a rectangle, given its half depth):
+ * darkest under it, fading to nothing over `fade` beyond its edge. Black with the darkness in the
+ * vertex alpha.
  */
 function squareShadow(half: number, fade: number, halfDepth = half): BufferGeometry {
     const rings: [number, number][] = [
