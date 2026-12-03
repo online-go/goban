@@ -57,6 +57,10 @@ const frameMargin = 1.27;
 const gridMargin = 0.62;
 /** Height of a lid's stone pile above the floor, in bowl radii. */
 const lidCentreHeightRatio = 0.2;
+/** The room clock (see roomClock.ts): how far its time displays reach from its centre, its depth and height. */
+const clockDisplayReach = 2.6;
+const clockDepth = 2.48;
+const clockHeight = 0.93;
 
 export function boardDimensions(bounds: Bounds, style: ThreeBoardStyle = "tabletop") {
     const width = bounds.right - bounds.left + 2 * boardMargin;
@@ -218,6 +222,16 @@ export class BoardProjection {
             const lidTop = room.surface + room.radius * lidCentreHeightRatio;
             for (const direction of [-1, 1]) {
                 keep(direction * room.side, -direction * room.separation, lidTop);
+            }
+            if (room.tabletop) {
+                // The tournament clock lies beside the board, between the bowl and the lid:
+                // keep both of its time displays readable.
+                const clockX = (this.mirror ? 1 : -1) * room.side;
+                for (const offset of [-clockDisplayReach, clockDisplayReach]) {
+                    for (const dy of [-clockDepth / 2, clockDepth / 2]) {
+                        keep(clockX + offset, dy, room.surface + clockHeight);
+                    }
+                }
             }
         }
         this.fittedDistance = distance;

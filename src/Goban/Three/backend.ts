@@ -87,7 +87,9 @@ class ThreeBoardView implements BoardView {
                 this.scene.annotations,
             );
             this.element.dataset.context = "ready";
-            this.resize = new ResizeObserver(() => this.invalidate());
+            // Draw at once, before the browser paints the new size, so the canvas never shows the old
+            // frame stretched to the new shape while a sidebar slides.
+            this.resize = new ResizeObserver(() => this.drawNow());
             const host = goban.config.board_div!;
             if (getComputedStyle(host).position === "static") {
                 const previous = host.style.position;
@@ -405,6 +407,13 @@ class ThreeBoardView implements BoardView {
             this.frame = requestAnimationFrame(this.draw);
         }
     };
+
+    private drawNow(): void {
+        if (this.frame) {
+            cancelAnimationFrame(this.frame);
+        }
+        this.draw();
+    }
 
     private draw = (): void => {
         this.frame = 0;

@@ -182,6 +182,32 @@ test("keeps the centre of each capture lid in view with the room enabled", () =>
     }
 });
 
+test("keeps both time displays of the tournament clock in view", () => {
+    const bounds = crops[0];
+    const room = roomLayout(bounds, "tabletop");
+    for (const rotation of [0, 45, 90, 180]) {
+        const projection = new BoardProjection(bounds, {
+            boardStyle: "tabletop",
+            room: true,
+            rotation,
+        });
+        // Phone portrait and a wide desktop view, besides the shared sizes.
+        for (const size of [...sizes, { x: 375, y: 420 }, { x: 1300, y: 640 }]) {
+            for (const angle of [...angles, 60, 75]) {
+                projection.fit(size.x, size.y, angle);
+                for (const reach of [-2.6, 2.6]) {
+                    const display = { x: room.x - room.side + reach, y: room.z };
+                    const p = projection.project(display, room.surface + 0.93);
+                    expect(p.x).toBeGreaterThan(0);
+                    expect(p.x).toBeLessThan(size.x);
+                    expect(p.y).toBeGreaterThan(0);
+                    expect(p.y).toBeLessThan(size.y);
+                }
+            }
+        }
+    }
+});
+
 test("picks the same intersection at any camera orientation with the room enabled", () => {
     const bounds = { left: 0, top: 0, right: 18, bottom: 12 };
     const point = { x: 3, y: 9 };

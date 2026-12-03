@@ -134,6 +134,8 @@ export class SVGRenderer extends Goban implements GobanSVGInterface {
     private boardView?: BoardView;
     private boardViewPenNode?: typeof this.engine.cur_move;
     private suspendedTheme?: GobanSelectedThemes;
+    /** Size the host takes while a board view is shown; see setBoardViewSize. */
+    private boardViewSize?: { width: number; height: number };
     private ready_to_draw: boolean = false;
     private message_div?: HTMLDivElement;
     private message_td?: HTMLElement;
@@ -362,6 +364,23 @@ export class SVGRenderer extends Goban implements GobanSVGInterface {
         }
         this.redraw(true);
         return true;
+    }
+
+    /**
+     * Lets a board view (such as the 3D board) fill the given area instead of the square the SVG
+     * board needs, so a perspective view has room for what is around the board. The SVG board
+     * keeps its own size; this only applies while a board view is shown.
+     */
+    public setBoardViewSize(width: number, height: number): void {
+        if (this.boardViewSize?.width === width && this.boardViewSize?.height === height) {
+            return;
+        }
+        this.boardViewSize = { width, height };
+        if (this.boardView) {
+            this.parent.style.width = width + "px";
+            this.parent.style.height = height + "px";
+            this.boardView.invalidate();
+        }
     }
 
     public get boardViewHover() {
@@ -3968,8 +3987,9 @@ export class SVGRenderer extends Goban implements GobanSVGInterface {
 
         if (this.boardView) {
             const metrics = (this.metrics = this.computeMetrics());
-            this.parent.style.width = metrics.width + "px";
-            this.parent.style.height = metrics.height + "px";
+            const size = this.boardViewSize ?? metrics;
+            this.parent.style.width = size.width + "px";
+            this.parent.style.height = size.height + "px";
             this.boardView.invalidate();
             this.move_tree_redraw();
             return;
