@@ -16,11 +16,23 @@
 
 import assert from "node:assert/strict";
 import { Quaternion, Vector3 } from "three";
-import { bowlHeightRatio, crownHeight } from "../../src/Goban/Three/projection";
+import { crownHeight } from "../../src/Goban/Three/projection";
+import {
+    bowlFloorRatio,
+    bowlHeightScale,
+    bowlInnerStart,
+    bowlProfile,
+    bowlRimRatio,
+    lidFloorRatio,
+    lidInnerStart,
+    lidProfile,
+} from "../../src/Goban/Three/vessels";
 import { bowlStonePile, lidStonePile } from "../../src/Goban/Three/stonePiles";
 
 const radius = 3.45;
-const bowlHeightScale = bowlHeightRatio / 0.78;
+/** Widest point of a vessel's inner wall, relative to its outer radius. */
+const innerWidest = (profile: readonly (readonly number[])[], start: number) =>
+    Math.max(...profile.slice(start).map(([r]) => r));
 
 describe.each([
     ["bowl", bowlStonePile],
@@ -52,26 +64,32 @@ describe.each([
     });
 });
 
+test("a full bowl holds 180 stones, as in a real set", () => {
+    assert.equal(bowlStonePile.length, 180);
+});
+
 test("bowl stones are inside the bowl", () => {
+    const widest = innerWidest(bowlProfile, bowlInnerStart) * radius;
     for (const [x, y, z] of bowlStonePile) {
-        assert(Math.hypot(x, z) < 0.91 * radius);
-        assert(y >= 0.25 * radius * bowlHeightScale - 0.01);
-        assert(y <= 0.78 * radius * bowlHeightScale);
+        assert(Math.hypot(x, z) < widest);
+        assert(y >= bowlFloorRatio * radius * bowlHeightScale - 0.01);
+        assert(y <= bowlRimRatio * radius * bowlHeightScale);
     }
 });
 
 test("lid stones are inside the lid, then on the table beside it", () => {
-    const inLid = lidStonePile.findIndex(([x, , z]) => Math.hypot(x, z) >= 0.89 * radius);
+    const rim = innerWidest(lidProfile, lidInnerStart) * radius;
+    const inLid = lidStonePile.findIndex(([x, , z]) => Math.hypot(x, z) >= rim);
     const lid = inLid === -1 ? lidStonePile : lidStonePile.slice(0, inLid);
     assert(lid.length >= 30);
     for (const [x, y, z] of lid) {
-        assert(Math.hypot(x, z) < 0.89 * radius);
+        assert(Math.hypot(x, z) < rim);
         // A tilted stone's origin, under its middle, can dip a little below the dish floor.
-        assert(y >= 0.16 * radius - 0.02);
+        assert(y >= lidFloorRatio * radius - 0.02);
     }
     for (const [x, y, z] of lidStonePile.slice(lid.length)) {
-        // Table stones can tuck under the lid's flared outer wall, but not into its foot.
-        assert(Math.hypot(x, z) > 0.73 * radius);
+        // Table stones can tuck under the lid's curved outer wall, but not into its crown.
+        assert(Math.hypot(x, z) > 0.66 * radius);
         assert(y >= -0.01);
     }
 });

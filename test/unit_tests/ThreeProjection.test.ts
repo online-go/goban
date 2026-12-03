@@ -221,3 +221,12 @@ test("picks the same intersection at any camera orientation with the room enable
         }
     }
 });
+
+test("the room does not shrink with a smaller board", () => {
+    for (const style of ["tabletop", "floor"] as const) {
+        const small = roomLayout({ left: 0, top: 0, right: 8, bottom: 8 }, style);
+        const full = roomLayout({ left: 0, top: 0, right: 18, bottom: 18 }, style);
+        assert.equal(small.furnitureWidth, full.furnitureWidth);
+        assert.equal(small.furnitureDepth, full.furnitureDepth);
+    }
+});

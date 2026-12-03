@@ -17,15 +17,15 @@
 import {
     AmbientLight,
     BufferAttribute,
-    type BufferGeometry,
+    BufferGeometry,
     CanvasTexture,
     CircleGeometry,
     Color,
     DirectionalLight,
+    Float32BufferAttribute,
     Group,
     InstancedMesh,
     LatheGeometry,
-    MathUtils,
     Mesh,
     MeshBasicMaterial,
     MeshStandardMaterial,
@@ -40,6 +40,7 @@ import {
     WebGLRenderer,
 } from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { JGOFClock } from "../../engine";
 import type { NativeOverlay } from "../NativeTransport";
 import type { ThreeBoardStyle, ThreeRendererOptions } from "../ThreeConfig";
@@ -126,16 +127,19 @@ function drawShadow(): HTMLCanvasElement {
     return canvas;
 }
 
-/** Faces on a floor goban foot's top block, and lobes on its bulb: eight, for luck. */
+/** Faces around a floor goban's foot: eight, for luck. */
 const footSides = 8;
+/** Half the angle one face spans. */
+const footHalfFace = Math.PI / footSides;
+/** How far the middle of each face dishes in, so the ridges between faces stand out. */
+const footDish = 0.06;
 
 /**
- * Side profile of a floor goban's foot, traced from photos of loose kaya legs: a lobed bulb
- * on the floor, a narrow waist, and an octagonal block under the board whose underside curves
- * in to the waist. Radii are relative to the widest point, heights to the leg height.
+ * Side profile of a floor goban's foot, traced from photos of loose kaya legs: a bulb on the
+ * floor, a narrow waist, and a block under the board whose underside curves in to the waist.
+ * Radii are relative to the corners of the widest octagon, heights to the leg height.
  */
 const footProfile = [
-    [0, 0],
     [0.72, 0],
     [0.88, 0.03],
     [0.97, 0.1],
@@ -151,86 +155,75 @@ const footProfile = [
     [1, 0.78],
     [1, 0.94],
     [0.97, 1],
-    [0, 1],
 ];
 
-/** How strongly the bulb's lobes show at relative height `h`: on the bulb, not the waist. */
-function footLobeWeight(h: number): number {
-    return MathUtils.smoothstep(h, 0, 0.08) * (1 - MathUtils.smoothstep(h, 0.4, 0.5));
+/** Angle from the middle of the nearest face, in [-footHalfFace, footHalfFace]. */
+function footFaceOffset(angle: number): number {
+    const step = 2 * footHalfFace;
+    return angle - step * Math.round(angle / step);
 }
 
-/** How octagonal the foot is at relative height `h`: the block under the board. */
-function footBlockWeight(h: number): number {
-    return MathUtils.smoothstep(h, 0.6, 0.7);
-}
-
-/** 0 at a lobe's crest, 1 at the bottom of the groove between two lobes. */
-function footGroove(angle: number): number {
-    return (1 - Math.abs(Math.cos((footSides / 2) * angle))) ** 1.5;
-}
-
-/** Radius of a regular octagon relative to its corners; faces centred on the lobes. */
-function footOctagon(angle: number): number {
-    const step = (Math.PI * 2) / footSides;
-    const offset = angle - step * Math.round(angle / step);
-    return Math.cos(step / 2) / Math.cos(offset);
+/** 1 in the middle of a face, 0 on the ridges between faces. */
+function footFaceMiddle(angle: number): number {
+    return 1 - (footFaceOffset(angle) / footHalfFace) ** 2;
 }
 
 /**
- * A floor goban's foot: the traced profile turned on a lathe, then pressed into lobes with
- * concave grooves on the bulb and into an octagon on the block. A face points along each diagonal.
+ * A floor goban's foot: eight faces from the floor to the board, each slightly concave so the
+ * ridges between them stand out, following the traced side profile. Every face is its own strip,
+ * so the ridges stay crisp. A face points along each diagonal. The ends, on the floor and under
+ * the board, are never seen and are left open.
  */
-function footGeometry(radius: number, legHeight: number, textureSpan: number): LatheGeometry {
-    const profile = footProfile.map(([r, h]) => new Vector2(r * radius, h * legHeight));
-    const segments = 64;
-    const geometry = new LatheGeometry(profile, segments);
-    const positions = geometry.getAttribute("position");
-    for (let i = 0; i < positions.count; i++) {
-        const x = positions.getX(i);
-        const z = positions.getZ(i);
-        const h = positions.getY(i) / legHeight;
-        const angle = Math.atan2(x, z);
-        const lobes = 1 - 0.22 * footLobeWeight(h) * footGroove(angle);
-        // Octagon faces dish in slightly, like the carved blocks in photos.
-        const dished = footOctagon(angle) * (1 - 0.04 * (1 - footGroove(angle)));
-        const block = MathUtils.lerp(1, dished, footBlockWeight(h));
-        const scale = lobes * block;
-        positions.setXYZ(i, x * scale, positions.getY(i), z * scale);
-    }
-    geometry.computeVertexNormals();
-    // The lathe repeats its first column as its last; share their normals so no seam shows.
-    const normals = geometry.getAttribute("normal");
-    const rows = profile.length;
-    for (let i = 0; i < rows; i++) {
-        const last = segments * rows + i;
-        const n = new Vector3()
-            .fromBufferAttribute(normals, i)
-            .add(new Vector3().fromBufferAttribute(normals, last))
-            .normalize();
-        normals.setXYZ(i, n.x, n.y, n.z);
-        normals.setXYZ(last, n.x, n.y, n.z);
-    }
-    // Map the wood at the board's own scale with the grain running up the leg; the lathe's
-    // default UVs would stretch the whole texture around one small foot.
-    const uvs = geometry.getAttribute("uv");
-    const circumference = 2 * Math.PI * radius;
-    for (let column = 0; column <= segments; column++) {
-        for (let row = 0; row < rows; row++) {
-            const i = column * rows + row;
-            uvs.setXY(
-                i,
-                positions.getY(i) / textureSpan,
-                ((column / segments) * circumference) / textureSpan,
-            );
+function footGeometry(radius: number, legHeight: number, textureSpan: number): BufferGeometry {
+    const columns = 6;
+    const faces: BufferGeometry[] = [];
+    for (let face = 0; face < footSides; face++) {
+        const middle = face * 2 * footHalfFace;
+        const positions: number[] = [];
+        const uvs: number[] = [];
+        for (let column = 0; column <= columns; column++) {
+            const offset = footHalfFace * (2 * (column / columns) - 1);
+            const angle = middle + offset;
+            const octagon = Math.cos(footHalfFace) / Math.cos(offset);
+            const scale = octagon * (1 - footDish * footFaceMiddle(angle));
+            for (const [r, h] of footProfile) {
+                const distance = r * radius * scale;
+                const y = h * legHeight;
+                positions.push(distance * Math.sin(angle), y, distance * Math.cos(angle));
+                // The board's wood scale, with the grain running up the leg.
+                uvs.push(y / textureSpan, (angle * radius) / textureSpan);
+            }
         }
+        const rows = footProfile.length;
+        const indices: number[] = [];
+        for (let column = 0; column < columns; column++) {
+            for (let row = 0; row < rows - 1; row++) {
+                const a = column * rows + row;
+                const b = a + 1;
+                const c = a + rows;
+                const d = c + 1;
+                // Counter-clockwise seen from outside: around the foot, then up.
+                indices.push(a, c, b, c, d, b);
+            }
+        }
+        const geometry = new BufferGeometry();
+        geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
+        geometry.setAttribute("uv", new Float32BufferAttribute(uvs, 2));
+        geometry.setIndex(indices);
+        geometry.computeVertexNormals();
+        faces.push(geometry);
     }
-    return geometry;
+    const foot = mergeGeometries(faces);
+    for (const face of faces) {
+        face.dispose();
+    }
+    return foot;
 }
 
 /**
  * Bakes occlusion into a floor goban's foot. The side facing out from under the board still
  * catches light; it darkens where the foot meets the board and the floor, on the side facing
- * in under the board, under the block's overhang and in the grooves between lobes.
+ * in under the board, under the block's overhang and a little in the hollow of each face.
  * `dx`/`dz` give the corner.
  */
 function shadeFoot(geometry: BufferGeometry, legHeight: number, dx: number, dz: number): void {
@@ -246,10 +239,9 @@ function shadeFoot(geometry: BufferGeometry, legHeight: number, dx: number, dz: 
         const outward = radial > 1e-6 ? 0.5 + (0.5 * (x * dx + z * dz)) / (radial * Math.SQRT2) : 0;
         const underBoard = 1 - 0.55 * Math.exp(-(legHeight - y) / (0.18 * legHeight));
         const onFloor = 1 - 0.5 * Math.exp(-y / (0.22 * legHeight));
-        const groove = radial > 1e-6 ? footGroove(Math.atan2(x, z)) : 0;
-        const inGroove = 1 - 0.32 * footLobeWeight(y / legHeight) * groove;
+        const hollow = 1 - 0.12 * footFaceMiddle(Math.atan2(x, z));
         const overhang = 1 - 0.35 * Math.max(0, -normals.getY(i));
-        const light = (0.22 + 0.63 * outward ** 1.4) * underBoard * onFloor * inGroove * overhang;
+        const light = (0.22 + 0.63 * outward ** 1.4) * underBoard * onFloor * hollow * overhang;
         colors.fill(light, i * 3, i * 3 + 3);
     }
     geometry.setAttribute("color", new BufferAttribute(colors, 3));
@@ -434,6 +426,7 @@ export class BoardScene {
         this.key.target.position.copy(room?.position ?? this.scene.position);
         this.key.position.copy(this.keyOffset).multiplyScalar(room ? 2.5 : 1);
         this.key.position.add(this.key.target.position);
+        room?.setLightDirection(this.keyOffset.x, this.keyOffset.z);
         this.renderer.shadowMap.needsUpdate = !!room;
     }
 
@@ -619,8 +612,8 @@ export class BoardScene {
         surface.position.set(x, 0, y);
         slab.castShadow = slab.receiveShadow = showRoom;
         this.board.add(slab, surface);
-        // Ambient occlusion: a floor goban's sides darken towards the shadowed gap above the floor.
-        occludeNearFloor(slab.geometry, thickness / 2, legHeight ? 0.5 : 0, thickness * 0.4);
+        // Ambient occlusion: the sides darken towards the floor or tabletop they stand on.
+        occludeNearFloor(slab.geometry, thickness / 2, legHeight ? 0.5 : 0.45, thickness * 0.4);
         if (!legHeight) {
             return;
         }
