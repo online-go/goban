@@ -20,12 +20,21 @@ import RAPIER from "@dimforge/rapier3d-compat";
 import { format, resolveConfig } from "prettier";
 import { Quaternion, Vector3 } from "three";
 import { crownHeight, stoneBase, stoneRadius } from "../../src/Goban/Three/projection";
-import { bowlHeightScale, bowlProfile, lidProfile } from "../../src/Goban/Three/room";
+import {
+    bowlHeightScale,
+    bowlInnerStart,
+    bowlProfile,
+    bowlRimRatio,
+    lidInnerStart,
+    lidProfile,
+} from "../../src/Goban/Three/vessels";
 
 type Profile = readonly (readonly [number, number])[];
 
 const vesselRadius = 3.45;
-const rimHeight = 0.78 * vesselRadius * bowlHeightScale;
+const rimHeight = bowlRimRatio * vesselRadius * bowlHeightScale;
+/** Stones in a full bowl, as in a real set. */
+const bowlStoneCount = 180;
 const timeStep = 1 / 240;
 const dropTimeLimit = 8;
 const maxDropAttempts = 20;
@@ -33,7 +42,8 @@ const maxDropAttempts = 20;
 const lidDropAttempts = 10;
 const lidStoneCount = 140;
 /** Centre of the overflow pile on the table, relative to the lid, on the side away from the bowl. */
-const tablePileCentre = { x: 0, z: -(vesselRadius + 1.6) };
+const lidRadius = Math.max(...lidProfile.map(([radius]) => radius)) * vesselRadius;
+const tablePileCentre = { x: 0, z: -(lidRadius + 1.6) };
 const tablePileRadius = 1.6;
 // Rapier's default normalized linear sleep threshold.
 const sleepSpeed = 0.05;
@@ -159,6 +169,12 @@ function simulate(
     const profile = innerProfile.map(
         ([r, h]) => [r * vesselRadius, h * vesselRadius * heightScale] as const,
     );
+    // A bowl's wall curves back in above its widest point. Below that point the radius only
+    // shrinks with depth, which the surface checks need; drops go through the narrower opening.
+    const widest = Math.max(...profile.map(([radius]) => radius));
+    const belly = profile.findIndex(([radius]) => radius === widest);
+    const floor = profile.slice(belly);
+    const opening = Math.min(...profile.slice(0, belly + 1).map(([radius]) => radius));
     const random = mulberry32(3974);
     let world = new RAPIER.World({ x: 0, y: -9.81 / 0.022, z: 0 });
     world.timestep = timeStep;
@@ -177,7 +193,7 @@ function simulate(
     const floorHeight = profile[profile.length - 1][1];
     const floorHalfThickness = 0.025;
     world.createCollider(
-        RAPIER.ColliderDesc.cuboid(profile[0][0], floorHalfThickness, profile[0][0])
+        RAPIER.ColliderDesc.cuboid(widest, floorHalfThickness, widest)
             .setTranslation(0, floorHeight - floorHalfThickness - 0.002, 0)
             .setFriction(0.35)
             .setRestitution(0.1),
@@ -238,8 +254,8 @@ function simulate(
             const dropRadius = onTable
                 ? tablePileRadius
                 : maxHeight === undefined
-                  ? profile[0][0]
-                  : cavityRadius(profile, top);
+                  ? opening
+                  : Math.min(opening, cavityRadius(floor, top));
             const distance = Math.sqrt(random()) * dropRadius * (onTable ? 1 : dropRadiusRatio);
             const releaseHeight = onTable
                 ? tableTop + 0.25
@@ -278,8 +294,8 @@ function simulate(
             const landed = pose(body);
             const inside = onTable
                 ? onTableBeside(landed)
-                : Math.hypot(landed.origin.x, landed.origin.z) < profile[0][0] &&
-                  penetrationDepth(profile, landed) <= surfaceTolerance;
+                : Math.hypot(landed.origin.x, landed.origin.z) < widest &&
+                  penetrationDepth(floor, landed) <= surfaceTolerance;
             const velocity = body.linvel();
             const settled =
                 body.isSleeping() ||
@@ -292,8 +308,8 @@ function simulate(
                     const stone = pose(earlier);
                     return j >= tableStart
                         ? onTableBeside(stone)
-                        : Math.hypot(stone.origin.x, stone.origin.z) < profile[0][0] &&
-                              penetrationDepth(profile, stone) <= surfaceTolerance;
+                        : Math.hypot(stone.origin.x, stone.origin.z) < widest &&
+                              penetrationDepth(floor, stone) <= surfaceTolerance;
                 });
             if (inside && settled && undisturbed) {
                 bodies.push(body);
@@ -338,7 +354,7 @@ function simulate(
     const penetrations = poses.map((stone, i) =>
         i >= tableStart
             ? Math.max(...stone.points.map(({ y }) => -y))
-            : penetrationDepth(profile, stone),
+            : penetrationDepth(floor, stone),
     );
     const below = penetrations.filter((depth) => depth > surfaceTolerance).length;
     penetrations.forEach((depth, i) => {
@@ -365,7 +381,8 @@ function onTableBeside({ origin, points }: ReturnType<typeof pose>): boolean {
     const lowest = Math.min(...points.map(({ y }) => y));
     return (
         lowest >= -surfaceTolerance &&
-        Math.hypot(origin.x, origin.z) > vesselRadius &&
+        // Stones can lean on the lid's curved wall, a little inside its edge.
+        Math.hypot(origin.x, origin.z) > 0.9 * lidRadius &&
         Math.hypot(origin.x - tablePileCentre.x, origin.z - tablePileCentre.z) < 3.5
     );
 }
@@ -417,9 +434,16 @@ ${entries.map((entry) => `[${entry}],`).join("\n")}
 
 async function main() {
     await RAPIER.init();
-    const bowl = simulate("Bowl", bowlProfile.slice(8), bowlHeightScale, 200, 0.85, rimHeight);
-    const lid = simulate("Lid", lidProfile.slice(6), 1, lidStoneCount, 0.7, undefined, {
-        outerProfile: lidProfile.slice(1, 6),
+    const bowl = simulate(
+        "Bowl",
+        bowlProfile.slice(bowlInnerStart),
+        bowlHeightScale,
+        bowlStoneCount,
+        0.85,
+        rimHeight,
+    );
+    const lid = simulate("Lid", lidProfile.slice(lidInnerStart), 1, lidStoneCount, 0.7, undefined, {
+        outerProfile: lidProfile.slice(1, lidInnerStart),
     });
     reportLidPrefix(lid);
 
