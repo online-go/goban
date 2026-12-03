@@ -36,7 +36,7 @@ import {
 } from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import type { ThreeBoardStyle } from "../ThreeConfig";
+import type { ThreeBoardStyle, ThreeRendererOptions } from "../ThreeConfig";
 import { floorBoardFeet, roomLayout, type Bounds } from "./projection";
 
 import type { JGOFClock } from "../../engine";
@@ -1334,8 +1334,11 @@ export class RoomScene extends Group {
         }
     }
 
-    public updateClock(clock: JGOFClock | null): string | undefined {
-        return this.clock?.update(clock);
+    public updateClock(
+        clock: JGOFClock | null,
+        format?: ThreeRendererOptions["clockText"],
+    ): string | undefined {
+        return this.clock?.update(clock, format);
     }
 
     public updateCaptures(black: number, white: number): string {

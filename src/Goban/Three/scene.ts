@@ -43,7 +43,7 @@ import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { JGOFClock } from "../../engine";
 import type { NativeOverlay } from "../NativeTransport";
-import type { ThreeBoardStyle } from "../ThreeConfig";
+import type { ThreeBoardStyle, ThreeRendererOptions } from "../ThreeConfig";
 import {
     boardDimensions,
     contains,
@@ -771,8 +771,11 @@ export class BoardScene {
         }
     }
 
-    public updateClock(clock: JGOFClock | null): boolean {
-        const display = this.room?.updateClock(clock);
+    public updateClock(
+        clock: JGOFClock | null,
+        format?: ThreeRendererOptions["clockText"],
+    ): boolean {
+        const display = this.room?.updateClock(clock, format);
         if (display === undefined) {
             return false;
         }

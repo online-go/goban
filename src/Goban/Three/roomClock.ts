@@ -25,6 +25,7 @@ import {
 } from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import type { JGOFClock } from "../../engine";
+import type { ThreeClockText, ThreeRendererOptions } from "../ThreeConfig";
 
 function remainingTime(clock: JGOFClock | null, color: "black" | "white"): string {
     if (!clock) {
@@ -77,11 +78,16 @@ export class RoomClock extends Group {
         this.add(body, face);
     }
 
-    public update(clock: JGOFClock | null): string | undefined {
-        const black = remainingTime(clock, "black");
-        const white = remainingTime(clock, "white");
+    public update(
+        clock: JGOFClock | null,
+        format?: ThreeRendererOptions["clockText"],
+    ): string | undefined {
+        const text = (color: "black" | "white"): ThreeClockText =>
+            clock && format ? format(clock, color) : { main: remainingTime(clock, color) };
+        const black = text("black");
+        const white = text("white");
         const turn = clock && !clock.pause_state ? clock.current_player : "";
-        const display = [black, white, turn].join(",");
+        const display = JSON.stringify([black, white, turn]);
         if (display === this.display) {
             return undefined;
         }
@@ -91,7 +97,7 @@ export class RoomClock extends Group {
         context.fillRect(0, 0, 384, 128);
         context.textAlign = "center";
         context.textBaseline = "middle";
-        for (const [color, time, center] of [
+        for (const [color, { main, overtime }, center] of [
             ["black", black, 98],
             ["white", white, 286],
         ] as const) {
@@ -102,8 +108,13 @@ export class RoomClock extends Group {
             context.arc(center, 14, 8, 0, 2 * Math.PI);
             context.fill();
             context.fillStyle = "#202819";
-            context.font = (time.length > 6 ? "30" : "42") + "px monospace";
-            context.fillText(time, center, 73, 158);
+            const mainY = overtime ? 60 : 73;
+            context.font = (main.length > 6 ? "30" : overtime ? "38" : "42") + "px monospace";
+            context.fillText(main, center, mainY, 158);
+            if (overtime) {
+                context.font = "22px monospace";
+                context.fillText(overtime, center, 98, 158);
+            }
         }
         this.texture.needsUpdate = true;
         return display;
