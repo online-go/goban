@@ -26,6 +26,7 @@
 import type { BoardState } from "../engine/BoardState";
 import { JGOFIntersection, JGOFNumericPlayerColor } from "../engine/formats/JGOF";
 import { decodeMoves } from "../engine/util/move_encoding";
+import type { GobanBounds } from "../GobanBase";
 
 /** The named kinds of highlight. Each kind has a theme-aware default color. */
 export type GroupHighlightKind = "target" | "rival";
@@ -94,11 +95,21 @@ export type OutlineLoop = OutlineCorner[];
 /** Where the cell grid is on screen and how the outline sits in it, in pixels. */
 export interface OutlineLayout extends GridPlacement {
     /**
-     * How far the line is moved into the set from the cell boundary, so
-     * that the outlines of two adjacent sets do not lie on top of each
-     * other.
+     * How far the line is moved into the set from the cell boundary where
+     * the cell outside has no room, so that it does not cover a neighboring
+     * stone or the outline of an adjacent set.
      */
     inset: number;
+    /**
+     * How far the line is moved out of the set from the cell boundary where
+     * the cell outside has room, leaving a gap between it and the stones.
+     */
+    outset: number;
+    /**
+     * Whether cell `(x, y)`, just outside the set, has room for the line.
+     * Without it, the line is inset everywhere.
+     */
+    room?: (x: number, y: number) => boolean;
     /** The arc radius at a corner that turns around the set (an outer corner). */
     convex_radius: number;
     /** The arc radius at a corner that turns into the set (an inner corner). */
@@ -166,6 +177,8 @@ export interface GridPlacement {
     origin: PixelPoint;
     /** The size of one cell. */
     square_size: number;
+    /** The cells drawn, inclusive. The default is the whole board. */
+    bounds?: GobanBounds;
 }
 
 /**
@@ -182,36 +195,50 @@ export function groupHighlightDrawing(
 ): GroupHighlightDrawing {
     const ss = placement.square_size;
     const line_width = Math.min(5, Math.max(1.5, ss * 0.075));
-    const layout: OutlineLayout = {
-        ...placement,
-        /* The line lies just inside the cells, so the outlines of two
-         * adjacent sets touch instead of covering each other. */
-        inset: line_width / 2,
-        convex_radius: ss * 0.36,
-        concave_radius: ss * 0.26,
-    };
+    const gap = Math.min(4, Math.max(1, ss * 0.05));
     const resolved = highlights
         .map((highlight) => ({
             color: colors[highlight.kind ?? "target"],
             points: groupHighlightPoints(highlight, board, start),
         }))
         .filter(({ points }) => points.length > 0);
+
+    const highlighted = new Set(
+        resolved.flatMap(({ points }) => points.map((p) => p.y * board.width + p.x)),
+    );
+    const bounds = placement.bounds ?? {
+        left: 0,
+        top: 0,
+        right: board.width - 1,
+        bottom: board.height - 1,
+    };
+    const layout: OutlineLayout = {
+        ...placement,
+        /* Next to a stone, another set or the edge of the drawing, the line
+         * lies just inside the cells. Next to an empty point it leaves a
+         * gap between itself and the stones. */
+        inset: line_width / 2,
+        outset: gap + line_width / 2,
+        room: (x, y) =>
+            x >= bounds.left &&
+            x <= bounds.right &&
+            y >= bounds.top &&
+            y <= bounds.bottom &&
+            board.board[y]?.[x] === 0 &&
+            !highlighted.has(y * board.width + x),
+        convex_radius: ss * 0.36,
+        concave_radius: ss * 0.26,
+    };
+    const outlines = resolved.map(({ color, points }) => ({
+        color,
+        loops: boundaryLoops(points).map((loop) => roundedLoop(loop, layout)),
+    }));
     return {
-        outlines: resolved.map(({ color, points }) => ({
-            color,
-            loops: boundaryLoops(points).map((loop) => roundedLoop(loop, layout)),
-        })),
+        outlines,
         line_width,
         key: [
-            placement.origin.join(","),
-            ss,
-            ...resolved.map(
-                ({ color, points }) =>
-                    `${color}:${points
-                        .map((p) => p.y * board.width + p.x)
-                        .sort((a, b) => a - b)
-                        .join(";")}`,
-            ),
+            line_width,
+            ...outlines.map(({ color, loops }) => `${color}:${outlineSvgPath(loops)}`),
         ].join("|"),
     };
 }
@@ -226,6 +253,10 @@ function sign(n: number): number {
 
 function direction(from: GridCorner, to: GridCorner): GridCorner {
     return [sign(to[0] - from[0]), sign(to[1] - from[1])];
+}
+
+function sameDirection(a: GridCorner, b: GridCorner): boolean {
+    return a[0] === b[0] && a[1] === b[1];
 }
 
 /**
@@ -321,8 +352,7 @@ function takeEdge(
     if (heading && tos.length > 1) {
         const right: GridCorner = [-heading[1], heading[0]];
         const found = tos.findIndex((to) => {
-            const d = direction(at, to);
-            return d[0] === right[0] && d[1] === right[1];
+            return sameDirection(direction(at, to), right);
         });
         pick = Math.max(0, found);
     }
@@ -337,59 +367,93 @@ function dropCollinear(path: GridCorner[]): GridCorner[] {
     return path.filter((here, i) => {
         const prev = path[(i + n - 1) % n];
         const next = path[(i + 1) % n];
-        const a = direction(prev, here);
-        const b = direction(here, next);
-        return a[0] !== b[0] || a[1] !== b[1];
+        return !sameDirection(direction(prev, here), direction(here, next));
     });
 }
 
 /**
- * `loop` in pixels, moved `layout.inset` into the set, with every corner
- * replaced by a circular arc. A radius is cut down where an edge is too
- * short to hold the arcs at both of its ends.
+ * `loop` in pixels, with every corner replaced by a circular arc.
+ *
+ * Each cell side of the loop is moved `layout.outset` out of the set where
+ * the cell outside it has room, and `layout.inset` into the set where it
+ * does not. Where the two meet along a straight side, the line steps
+ * between them on a 45 degree ramp. A radius is cut down where an edge is
+ * too short to hold the arcs at both of its ends.
  */
 export function roundedLoop(loop: readonly GridCorner[], layout: OutlineLayout): OutlineLoop {
-    const n = loop.length;
     const ss = layout.square_size;
     const [ox, oy] = layout.origin;
-    const d = layout.inset;
 
-    /* The sharp corners, each moved along both of its edges' inward normals. */
-    const sharp: PixelPoint[] = [];
-    const turns: boolean[] = [];
-    for (let i = 0; i < n; ++i) {
-        const prev = loop[(i + n - 1) % n];
-        const here = loop[i];
-        const next = loop[(i + 1) % n];
-        const a = direction(prev, here);
-        const b = direction(here, next);
-        /* The right-hand normal of a direction, in screen coordinates, points into the set. */
-        const nx = -a[1] - b[1];
-        const ny = a[0] + b[0];
-        sharp.push([ox + here[0] * ss + nx * d, oy + here[1] * ss + ny * d]);
-        turns.push(a[0] * b[1] - a[1] * b[0] > 0);
+    /* The loop as runs of cell sides with one direction and one offset into the set. */
+    const runs: { from: GridCorner; dir: GridCorner; offset: number }[] = [];
+    for (let i = 0; i < loop.length; ++i) {
+        const to = loop[(i + 1) % loop.length];
+        const dir = direction(loop[i], to);
+        for (
+            let at = loop[i];
+            at[0] !== to[0] || at[1] !== to[1];
+            at = [at[0] + dir[0], at[1] + dir[1]]
+        ) {
+            /* The set is on the right of the direction of travel, so the cell outside is on the left. */
+            const x = Math.floor(at[0] + (dir[0] + dir[1]) / 2);
+            const y = Math.floor(at[1] + (dir[1] - dir[0]) / 2);
+            const offset = layout.room?.(x, y) ? -layout.outset : layout.inset;
+            const last = runs[runs.length - 1];
+            if (!last || !sameDirection(last.dir, dir) || last.offset !== offset) {
+                runs.push({ from: at, dir, offset });
+            }
+        }
     }
 
-    const length = (p: PixelPoint, q: PixelPoint) => Math.hypot(q[0] - p[0], q[1] - p[1]);
+    /* The sharp corners. The right-hand normal of a direction, in screen coordinates, points into the set. */
+    const sharp: PixelPoint[] = [];
+    for (let i = 0; i < runs.length; ++i) {
+        const a = runs[(i + runs.length - 1) % runs.length];
+        const b = runs[i];
+        const vx = ox + b.from[0] * ss;
+        const vy = oy + b.from[1] * ss;
+        if (sameDirection(a.dir, b.dir)) {
+            const h = Math.abs(a.offset - b.offset) / 2;
+            sharp.push([
+                vx - b.dir[1] * a.offset - b.dir[0] * h,
+                vy + b.dir[0] * a.offset - b.dir[1] * h,
+            ]);
+            sharp.push([
+                vx - b.dir[1] * b.offset + b.dir[0] * h,
+                vy + b.dir[0] * b.offset + b.dir[1] * h,
+            ]);
+        } else {
+            sharp.push([
+                vx - a.dir[1] * a.offset - b.dir[1] * b.offset,
+                vy + a.dir[0] * a.offset + b.dir[0] * b.offset,
+            ]);
+        }
+    }
+
+    const n = sharp.length;
     const ret: OutlineLoop = [];
     for (let i = 0; i < n; ++i) {
         const prev = sharp[(i + n - 1) % n];
         const here = sharp[i];
         const next = sharp[(i + 1) % n];
-        const len_in = length(prev, here);
-        const len_out = length(here, next);
-        const wanted = turns[i] ? layout.convex_radius : layout.concave_radius;
-        const radius = Math.max(0, Math.min(wanted, len_in / 2, len_out / 2));
+        const len_in = Math.hypot(here[0] - prev[0], here[1] - prev[1]);
+        const len_out = Math.hypot(next[0] - here[0], next[1] - here[1]);
         const ux_in = (here[0] - prev[0]) / len_in;
         const uy_in = (here[1] - prev[1]) / len_in;
         const ux_out = (next[0] - here[0]) / len_out;
         const uy_out = (next[1] - here[1]) / len_out;
+        const cross = ux_in * uy_out - uy_in * ux_out;
+        const dot = ux_in * ux_out + uy_in * uy_out;
+        /* The tangent of half the turning angle. */
+        const tan_half = Math.abs(cross) / (1 + dot);
+        const wanted = cross > 0 ? layout.convex_radius : layout.concave_radius;
+        const along = Math.max(0, Math.min(wanted * tan_half, len_in / 2, len_out / 2));
         ret.push({
-            start: [here[0] - ux_in * radius, here[1] - uy_in * radius],
+            start: [here[0] - ux_in * along, here[1] - uy_in * along],
             corner: here,
-            end: [here[0] + ux_out * radius, here[1] + uy_out * radius],
-            radius,
-            clockwise: turns[i],
+            end: [here[0] + ux_out * along, here[1] + uy_out * along],
+            radius: tan_half > 0 ? along / tan_half : 0,
+            clockwise: cross > 0,
         });
     }
     return ret;

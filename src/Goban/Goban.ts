@@ -792,7 +792,7 @@ export abstract class Goban extends OGSConnectivity {
             this.group_highlights,
             this.engine,
             this.engine?.move_tree?.state?.board,
-            { origin: [ox + corner, oy + corner], square_size: ss },
+            { origin: [ox + corner, oy + corner], square_size: ss, bounds: this.bounds },
             colors,
         );
     }

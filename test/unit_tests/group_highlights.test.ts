@@ -18,6 +18,7 @@ import {
     boundaryLoops,
     DARK_BOARD_GROUP_HIGHLIGHT_COLORS,
     groupHighlightDrawing,
+    GridPlacement,
     groupHighlightPoints,
     LIGHT_BOARD_GROUP_HIGHLIGHT_COLORS,
     OutlineLayout,
@@ -50,6 +51,7 @@ const LAYOUT: OutlineLayout = {
     origin: [0, 0],
     square_size: 10,
     inset: 1,
+    outset: 2,
     convex_radius: 3,
     concave_radius: 2,
 };
@@ -236,6 +238,50 @@ describe("roundedLoop", () => {
     });
 });
 
+describe("roundedLoop with room outside", () => {
+    test("a side with room is moved out by the outset", () => {
+        const loop = roundedLoop(boundaryLoops(pts([0, 0]))[0], { ...LAYOUT, room: () => true });
+        expect(loop.map((c) => c.corner)).toEqual([
+            [-2, -2],
+            [12, -2],
+            [12, 12],
+            [-2, 12],
+        ]);
+    });
+
+    test("where the room ends along a side, the line steps in on a 45 degree ramp", () => {
+        const loop = roundedLoop(boundaryLoops(pts([0, 0], [1, 0]))[0], {
+            ...LAYOUT,
+            room: (x, y) => x === 0 && y === -1,
+        });
+        expect(loop.map((c) => c.corner)).toEqual([
+            [1, -2],
+            [8.5, -2],
+            [11.5, 1],
+            [19, 1],
+            [19, 9],
+            [1, 9],
+        ]);
+        /* The ramp turns out of the set and then back along the side. */
+        expect(loop[1].clockwise).toBe(true);
+        expect(loop[1].radius).toBeCloseTo(3);
+        expect(loop[2].clockwise).toBe(false);
+        expect(loop[2].radius).toBeCloseTo(2);
+    });
+
+    test("the arcs of a ramp meet the straight parts at a tangent", () => {
+        const loop = roundedLoop(boundaryLoops(pts([0, 0], [1, 0]))[0], {
+            ...LAYOUT,
+            room: (x, y) => x === 0 && y === -1,
+        });
+        for (const c of loop) {
+            const to_start = Math.hypot(c.start[0] - c.corner[0], c.start[1] - c.corner[1]);
+            const to_end = Math.hypot(c.end[0] - c.corner[0], c.end[1] - c.corner[1]);
+            expect(to_start).toBeCloseTo(to_end);
+        }
+    });
+});
+
 describe("outline paths", () => {
     const single = [roundedLoop(boundaryLoops(pts([0, 0]))[0], LAYOUT)];
 
@@ -355,7 +401,7 @@ describe("groupHighlightPoints with a starting position", () => {
 
 describe("groupHighlightDrawing", () => {
     const b = state("XX..", "...O", "....");
-    const placement = { origin: [0, 0] as [number, number], square_size: 20 };
+    const placement: GridPlacement = { origin: [0, 0], square_size: 20 };
     const draw = (
         highlights: Parameters<typeof groupHighlightDrawing>[0],
         colors = LIGHT_BOARD_GROUP_HIGHLIGHT_COLORS,
@@ -374,6 +420,39 @@ describe("groupHighlightDrawing", () => {
         ]);
         expect(drawing.outlines[0].loops).toHaveLength(1);
         expect(drawing.line_width).toBe(1.5);
+    });
+
+    test("the line leaves a gap only next to an empty point that is drawn and not highlighted", () => {
+        const corners = (d: ReturnType<typeof draw>) => d.outlines[0].loops[0].map((c) => c.corner);
+        /* Inset 0.75, outset 1.75. Off the board and next to the black stone
+         * the line stays in; below, the point is empty. */
+        expect(corners(draw([{ stones: "aa" }]))).toEqual([
+            [0.75, 0.75],
+            [19.25, 0.75],
+            [19.25, 21.75],
+            [0.75, 21.75],
+        ]);
+        expect(corners(draw([{ stones: "aa" }, { stones: "ab", kind: "rival" }]))[2]).toEqual([
+            19.25, 19.25,
+        ]);
+        expect(
+            corners(
+                draw([{ stones: "aa" }], undefined, {
+                    ...placement,
+                    bounds: { left: 0, top: 0, right: 3, bottom: 0 },
+                }),
+            )[2],
+        ).toEqual([19.25, 19.25]);
+    });
+
+    test("the key changes when a stone next to the outline changes", () => {
+        const before = draw([{ stones: "db", expand: "chain" }]).key;
+        b.board[1][2] = 1;
+        try {
+            expect(draw([{ stones: "db", expand: "chain" }]).key).not.toBe(before);
+        } finally {
+            b.board[1][2] = 0;
+        }
     });
 
     test("no highlights draw nothing", () => {
