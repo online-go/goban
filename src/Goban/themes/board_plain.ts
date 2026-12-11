@@ -18,22 +18,12 @@ import { GobanTheme, GobanThemeBackgroundCSS } from "./GobanTheme";
 import { ThemesInterface } from "./";
 import { callbacks } from "../callbacks";
 import { _ } from "../../engine/translate";
-import { blendWithInverseColor } from "../../engine/util/color";
+import { blendWithInverseColor, isDarkColor } from "../../engine/util/color";
 import {
     DARK_BOARD_GROUP_HIGHLIGHT_COLORS,
     GroupHighlightColors,
     LIGHT_BOARD_GROUP_HIGHLIGHT_COLORS,
 } from "../group_highlights";
-
-/** True for a 6-digit hex color dark enough that light highlights read better on it. */
-function isDarkColor(color: string): boolean {
-    const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(color.trim());
-    if (!m) {
-        return false;
-    }
-    const [r, g, b] = [m[1], m[2], m[3]].map((h) => parseInt(h, 16));
-    return 0.299 * r + 0.587 * g + 0.114 * b < 110;
-}
 
 export default function (THEMES: ThemesInterface) {
     class Plain extends GobanTheme {

@@ -50,6 +50,16 @@ export function blendWithInverseColor(raw: string, alpha: number = 1): string {
     return `#${toHex(blend(r, invR))}${toHex(blend(g, invG))}${toHex(blend(b, invB))}`;
 }
 
+/** True for a 6-digit hex color dark enough that light marks read better on it. */
+export function isDarkColor(color: string): boolean {
+    const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(color.trim());
+    if (!m) {
+        return false;
+    }
+    const [r, g, b] = [m[1], m[2], m[3]].map((h) => parseInt(h, 16));
+    return 0.299 * r + 0.587 * g + 0.114 * b < 110;
+}
+
 /** Convert hex color to RGB */
 function hexToRgb(hex: string): { r: number; g: number; b: number } {
     const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
