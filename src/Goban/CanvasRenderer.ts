@@ -2738,6 +2738,8 @@ export class GobanCanvas extends Goban implements GobanCanvasInterface {
                     }
                 }
 
+                this.resizeGroupHighlightLayer();
+
                 if (this.grid_layer) {
                     resizeDeviceScaledCanvas(this.grid_layer, metrics.width, metrics.height);
                     const grid_ctx = this.grid_layer.getContext("2d");
@@ -2951,10 +2953,58 @@ export class GobanCanvas extends Goban implements GobanCanvasInterface {
             }
         }
 
-        this.drawGroupHighlights(force_clear);
+        this.drawGroupHighlights();
         this.drawPenMarks(this.pen_marks);
         this.drawLastMoveCrosshair();
         this.move_tree_redraw();
+    }
+
+    private attachGroupHighlightLayer(): void {
+        if (this.group_highlight_layer || !this.parent) {
+            return;
+        }
+        const layer = createDeviceScaledCanvas(this.metrics.width, this.metrics.height);
+        if (!layer) {
+            return;
+        }
+        layer.setAttribute("id", "group-highlight-canvas");
+        layer.className = "GroupHighlightLayer";
+        try {
+            this.parent.insertBefore(layer, this.board.nextSibling);
+        } catch (e) {
+            // Mirrors attachCrosshairLayer's fallback. Appended last, the layer
+            // still sits under the pen layer through --z-goban-group-highlight-layer.
+            console.warn("Error inserting group highlight layer after board", e);
+            try {
+                this.parent.appendChild(layer);
+            } catch (e2) {
+                console.error(e2);
+                return;
+            }
+        }
+        this.group_highlight_layer = layer;
+        this.resizeGroupHighlightLayer();
+    }
+
+    /* Sizes the highlight canvas to the board. A resize clears the canvas, so
+     * the next draw must not skip on an unchanged key. */
+    private resizeGroupHighlightLayer(): void {
+        if (!this.group_highlight_layer) {
+            return;
+        }
+        resizeDeviceScaledCanvas(
+            this.group_highlight_layer,
+            this.metrics.width,
+            this.metrics.height,
+        );
+        delete this.group_highlight_key;
+        const ctx = this.group_highlight_layer.getContext("2d", { willReadFrequently: true });
+        if (ctx) {
+            this.group_highlight_ctx = ctx;
+        } else {
+            // An optional overlay, like the crosshair: skip drawing rather than throw.
+            delete this.group_highlight_ctx;
+        }
     }
 
     private detachGroupHighlightLayer(): void {
@@ -2966,7 +3016,7 @@ export class GobanCanvas extends Goban implements GobanCanvasInterface {
 
     /* Draws the group highlight outlines on their own canvas. The canvas is
      * redrawn only when what it shows changes. */
-    private drawGroupHighlights(force_clear?: boolean): void {
+    private drawGroupHighlights(): void {
         const drawing = this.computeGroupHighlightDrawing(
             this.theme_board.getGroupHighlightColors(),
         );
@@ -2974,34 +3024,14 @@ export class GobanCanvas extends Goban implements GobanCanvasInterface {
             this.detachGroupHighlightLayer();
             return;
         }
-        const { width, height } = this.metrics;
-        if (!this.group_highlight_layer) {
-            const layer = createDeviceScaledCanvas(width, height);
-            if (!layer) {
-                return;
-            }
-            layer.className = "GroupHighlightLayer";
-            layer.style.pointerEvents = "none";
-            this.parent.insertBefore(layer, this.board.nextSibling);
-            this.group_highlight_layer = layer;
-            force_clear = true;
-        }
-        const layer = this.group_highlight_layer;
-        if (force_clear || !this.group_highlight_ctx) {
-            resizeDeviceScaledCanvas(layer, width, height);
-            const ctx = layer.getContext("2d", { willReadFrequently: true });
-            if (!ctx) {
-                this.detachGroupHighlightLayer();
-                return;
-            }
-            this.group_highlight_ctx = ctx;
-        } else if (this.group_highlight_key === drawing.key) {
+        this.attachGroupHighlightLayer();
+        const ctx = this.group_highlight_ctx;
+        if (!ctx || this.group_highlight_key === drawing.key) {
             return;
         }
         this.group_highlight_key = drawing.key;
 
-        const ctx = this.group_highlight_ctx;
-        ctx.clearRect(0, 0, width, height);
+        ctx.clearRect(0, 0, this.metrics.width, this.metrics.height);
         ctx.save();
         ctx.lineWidth = drawing.line_width;
         for (const outline of drawing.outlines) {

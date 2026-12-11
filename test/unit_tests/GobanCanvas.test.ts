@@ -1009,7 +1009,6 @@ describe("group highlights (canvas layer)", () => {
         const layer = (goban as any).group_highlight_layer as HTMLCanvasElement | undefined;
         expect(layer).toBeDefined();
         expect(layer?.className).toBe("GroupHighlightLayer");
-        expect(layer?.style.pointerEvents).toBe("none");
         const board = (goban as any).board as HTMLCanvasElement;
         expect(board.nextSibling).toBe(layer);
 
@@ -1022,6 +1021,26 @@ describe("group highlights (canvas layer)", () => {
         stroke.mockClear();
         goban.redraw();
         expect(stroke).not.toHaveBeenCalled();
+        goban.destroy();
+    });
+
+    test("setSquareSize resizes the highlight canvas and draws it again", () => {
+        const goban = new GobanCanvas(highlightConfig({ group_highlights: [{ stones: "dd" }] }));
+        goban.redraw(true);
+        const layer = (goban as any).group_highlight_layer as HTMLCanvasElement;
+        const board = (goban as any).board as HTMLCanvasElement;
+        expect(layer.style.width).toBe(board.style.width);
+        const before = layer.style.width;
+
+        const stroke = jest.spyOn(
+            (goban as any).group_highlight_ctx as CanvasRenderingContext2D,
+            "stroke",
+        );
+        goban.setSquareSize(20);
+        expect((goban as any).group_highlight_layer).toBe(layer);
+        expect(layer.style.width).not.toBe(before);
+        expect(layer.style.width).toBe(board.style.width);
+        expect(stroke).toHaveBeenCalledTimes(1);
         goban.destroy();
     });
 
