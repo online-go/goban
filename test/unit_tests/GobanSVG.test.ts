@@ -1243,6 +1243,19 @@ describe("group highlights (SVG)", () => {
         goban.destroy();
     });
 
+    test("a chain highlight drops a point that now holds the other color", () => {
+        const goban = new SVGRenderer(
+            highlightConfig({ group_highlights: [{ stones: "dd", expand: "chain" }] }),
+        );
+        goban.redraw(true);
+        expect(paths(goban).length).toBe(1);
+        /* The white stone is gone and black stands where it was. */
+        goban.engine.editPlace(3, 3, 1);
+        goban.redraw();
+        expect(paths(goban).length).toBe(0);
+        goban.destroy();
+    });
+
     test("the outline moves with the square size and the bounds", () => {
         const goban = new SVGRenderer(highlightConfig({ group_highlights: [{ stones: "dd" }] }));
         goban.redraw(true);

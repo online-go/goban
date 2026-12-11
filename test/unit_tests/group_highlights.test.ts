@@ -321,6 +321,35 @@ describe("groupHighlightPoints", () => {
     });
 });
 
+describe("groupHighlightPoints with a starting position", () => {
+    const start = board(
+        // 0123
+        "XX..", // 0
+        ".O..", // 1
+    );
+
+    test("a point that changed color since the start is dropped", () => {
+        /* The black stones were captured and white played at (0, 0). */
+        const now = board("O...", ".O..");
+        expect(groupHighlightPoints({ stones: "aaba", expand: "chain" }, now, 4, 2, start)).toEqual(
+            [],
+        );
+    });
+
+    test("a point that kept its color still grows to its chain", () => {
+        const now = board("XXX.", ".O..");
+        const chain = groupHighlightPoints({ stones: "aa", expand: "chain" }, now, 4, 2, start);
+        expect(chain).toHaveLength(3);
+    });
+
+    test("a point empty at the start takes any stone", () => {
+        const now = board("XXO.", ".O..");
+        expect(groupHighlightPoints({ stones: "ca", expand: "chain" }, now, 4, 2, start)).toEqual(
+            pts([2, 0]),
+        );
+    });
+});
+
 describe("theme highlight colors", () => {
     afterEach(() => {
         delete callbacks.customBoardColor;

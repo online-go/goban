@@ -821,6 +821,7 @@ export abstract class Goban extends OGSConnectivity {
                     this.engine.board,
                     this.width,
                     this.height,
+                    this.engine.move_tree?.state?.board,
                 );
                 if (points.length === 0) {
                     continue;

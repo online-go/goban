@@ -47,7 +47,10 @@ export interface GroupHighlight {
      * - `"chain"`: each given point that holds a stone grows to its whole
      *   chain of same-color stones on the board shown, and points that hold
      *   no stone are dropped. The outline then follows the board: a chain
-     *   that extends grows its outline, a captured chain loses it.
+     *   that extends grows its outline, a captured chain loses it. A point
+     *   that held a stone in the starting position counts only while it
+     *   holds a stone of that color, so a stone the opponent plays where a
+     *   captured stone was is not outlined.
      */
     expand?: "points" | "chain";
 }
@@ -110,13 +113,15 @@ export interface OutlineLayout {
 
 /**
  * The points `highlight` covers on `board`, without duplicates and without
- * points off the board.
+ * points off the board. `start`, the board of the starting position, sets
+ * the color each point of a `"chain"` highlight must hold.
  */
 export function groupHighlightPoints(
     highlight: GroupHighlight,
     board: JGOFNumericPlayerColor[][],
     width: number,
     height: number,
+    start?: JGOFNumericPlayerColor[][],
 ): JGOFIntersection[] {
     const given =
         typeof highlight.stones === "string"
@@ -142,7 +147,8 @@ export function groupHighlightPoints(
             continue;
         }
         const color = board[pt.y]?.[pt.x];
-        if (!color || seen.has(pt.y * width + pt.x)) {
+        const start_color = start?.[pt.y]?.[pt.x];
+        if (!color || (start_color && start_color !== color) || seen.has(pt.y * width + pt.x)) {
             continue;
         }
         const stack: JGOFIntersection[] = [{ x: pt.x, y: pt.y }];
