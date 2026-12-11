@@ -44,6 +44,7 @@ import {
     ResolvedBoardBackground,
 } from "./Goban";
 import { AI_QUALITY_BADGES, AI_QUALITY_BADGE } from "./InteractiveBase";
+import { traceOutline } from "./group_highlights";
 
 const __theme_cache: {
     [bw: string]: { [name: string]: { [size: string]: any } };
@@ -106,6 +107,11 @@ export class GobanCanvas extends Goban implements GobanCanvasInterface {
      * vertical lines are drawn as single strokes under the stones. */
     private crosshair_layer?: HTMLCanvasElement;
     private crosshair_ctx?: CanvasRenderingContext2D;
+    /* Canvas for the group highlight outlines, just above the stone canvas.
+     * Attached only while there are highlights to draw. */
+    private group_highlight_layer?: HTMLCanvasElement;
+    private group_highlight_ctx?: CanvasRenderingContext2D;
+    private group_highlight_key?: string;
     private move_tree_widget: MoveTreeCanvas;
 
     private __borders_initialized: boolean = false;
@@ -247,6 +253,7 @@ export class GobanCanvas extends Goban implements GobanCanvasInterface {
         this.detachPenCanvas();
         this.detachShadowLayer();
         this.detachCrosshairLayer();
+        this.detachGroupHighlightLayer();
 
         if (this.message_timeout) {
             clearTimeout(this.message_timeout);
@@ -2944,9 +2951,66 @@ export class GobanCanvas extends Goban implements GobanCanvasInterface {
             }
         }
 
+        this.drawGroupHighlights(force_clear);
         this.drawPenMarks(this.pen_marks);
         this.drawLastMoveCrosshair();
         this.move_tree_redraw();
+    }
+
+    private detachGroupHighlightLayer(): void {
+        this.group_highlight_layer?.remove();
+        delete this.group_highlight_layer;
+        delete this.group_highlight_ctx;
+        delete this.group_highlight_key;
+    }
+
+    /* Draws the group highlight outlines on their own canvas. The canvas is
+     * redrawn only when what it shows changes. */
+    private drawGroupHighlights(force_clear?: boolean): void {
+        const drawing = this.computeGroupHighlightDrawing(
+            this.theme_board.getGroupHighlightColors(),
+        );
+        if (drawing.outlines.length === 0) {
+            this.detachGroupHighlightLayer();
+            return;
+        }
+        const { width, height } = this.metrics;
+        if (!this.group_highlight_layer) {
+            const layer = createDeviceScaledCanvas(width, height);
+            if (!layer) {
+                return;
+            }
+            layer.className = "GroupHighlightLayer";
+            layer.style.pointerEvents = "none";
+            this.parent.insertBefore(layer, this.board.nextSibling);
+            this.group_highlight_layer = layer;
+            force_clear = true;
+        }
+        const layer = this.group_highlight_layer;
+        if (force_clear || !this.group_highlight_ctx) {
+            resizeDeviceScaledCanvas(layer, width, height);
+            const ctx = layer.getContext("2d", { willReadFrequently: true });
+            if (!ctx) {
+                this.detachGroupHighlightLayer();
+                return;
+            }
+            this.group_highlight_ctx = ctx;
+        } else if (this.group_highlight_key === drawing.key) {
+            return;
+        }
+        this.group_highlight_key = drawing.key;
+
+        const ctx = this.group_highlight_ctx;
+        ctx.clearRect(0, 0, width, height);
+        ctx.save();
+        ctx.lineWidth = drawing.line_width;
+        for (const outline of drawing.outlines) {
+            ctx.beginPath();
+            traceOutline(ctx, outline.loops);
+            ctx.strokeStyle = outline.color;
+            ctx.stroke();
+        }
+        ctx.restore();
     }
     public showMessage(
         message_id_or_error: MessageID,

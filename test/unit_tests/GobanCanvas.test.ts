@@ -976,3 +976,70 @@ describe("touch on the board blurs the chat field", () => {
         goban.destroy();
     });
 });
+
+describe("group highlights (canvas layer)", () => {
+    beforeEach(() => {
+        board_div = document.createElement("div");
+        document.body.appendChild(board_div);
+    });
+
+    afterEach(() => {
+        board_div.remove();
+    });
+
+    function highlightConfig(
+        additionalOptions?: CanvasRendererGobanConfig,
+    ): CanvasRendererGobanConfig {
+        return {
+            ...commonConfig(),
+            width: 5,
+            height: 5,
+            initial_state: { black: "aabaab", white: "dd" },
+            ...(additionalOptions ?? {}),
+        };
+    }
+
+    test("attaches a highlight canvas just above the stones and strokes each highlight", () => {
+        const goban = new GobanCanvas(
+            highlightConfig({
+                group_highlights: [{ stones: "aabaab" }, { stones: "dd", kind: "rival" }],
+            }),
+        );
+        goban.redraw(true);
+        const layer = (goban as any).group_highlight_layer as HTMLCanvasElement | undefined;
+        expect(layer).toBeDefined();
+        expect(layer?.className).toBe("GroupHighlightLayer");
+        expect(layer?.style.pointerEvents).toBe("none");
+        const board = (goban as any).board as HTMLCanvasElement;
+        expect(board.nextSibling).toBe(layer);
+
+        const ctx = (goban as any).group_highlight_ctx as CanvasRenderingContext2D;
+        const stroke = jest.spyOn(ctx, "stroke");
+        goban.redraw(true);
+        expect(stroke).toHaveBeenCalledTimes(2);
+
+        /* Nothing changed, so a plain redraw leaves the canvas alone. */
+        stroke.mockClear();
+        goban.redraw();
+        expect(stroke).not.toHaveBeenCalled();
+        goban.destroy();
+    });
+
+    test("setGroupHighlights redraws, and an empty list removes the canvas", () => {
+        const goban = new GobanCanvas(highlightConfig());
+        goban.redraw(true);
+        expect((goban as any).group_highlight_layer).toBeUndefined();
+
+        goban.setGroupHighlights([{ stones: "dd" }]);
+        const ctx = (goban as any).group_highlight_ctx as CanvasRenderingContext2D;
+        expect(ctx).toBeDefined();
+        const stroke = jest.spyOn(ctx, "stroke");
+        goban.setGroupHighlights([{ stones: "aa", expand: "chain" }]);
+        expect(stroke).toHaveBeenCalledTimes(1);
+
+        goban.setGroupHighlights([]);
+        expect((goban as any).group_highlight_layer).toBeUndefined();
+        expect(board_div.querySelector(".GroupHighlightLayer")).toBeNull();
+        goban.destroy();
+    });
+});

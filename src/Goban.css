@@ -92,6 +92,15 @@
         right: 0;
     }
 
+    /* Just above the stones and below the pen layer. */
+    .GroupHighlightLayer {
+        position: absolute;
+        z-index: var(--z-goban-group-highlight-layer, calc(var(--z-goban-stone-layer) + 1));
+        left: 0;
+        right: 0;
+        pointer-events: none;
+    }
+
     .GobanMessage table {
         position: relative;
         width: 100%;
