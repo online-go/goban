@@ -23,6 +23,7 @@
  * as rounded paths in pixels. The renderers only stroke the result.
  */
 
+import type { BoardState } from "../engine/BoardState";
 import { JGOFIntersection, JGOFNumericPlayerColor } from "../engine/formats/JGOF";
 import { decodeMoves } from "../engine/util/move_encoding";
 
@@ -34,11 +35,8 @@ export interface GroupHighlight {
     /** The points, as intersections or as a packed move string such as `"aabbcc"`. */
     stones: JGOFIntersection[] | string;
 
-    /** Selects the default color. The default is `"target"`. */
+    /** Selects the color, from the board theme. The default is `"target"`. */
     kind?: GroupHighlightKind;
-
-    /** A CSS color. It replaces the default color of the kind. */
-    color?: string;
 
     /**
      * How the points become the outlined set.
@@ -94,11 +92,7 @@ export interface OutlineCorner {
 export type OutlineLoop = OutlineCorner[];
 
 /** Where the cell grid is on screen and how the outline sits in it, in pixels. */
-export interface OutlineLayout {
-    /** The pixel position of grid corner `[0, 0]`. */
-    origin: PixelPoint;
-    /** The size of one cell. */
-    square_size: number;
+export interface OutlineLayout extends GridPlacement {
     /**
      * How far the line is moved into the set from the cell boundary, so
      * that the outlines of two adjacent sets do not lie on top of each
@@ -118,57 +112,108 @@ export interface OutlineLayout {
  */
 export function groupHighlightPoints(
     highlight: GroupHighlight,
-    board: JGOFNumericPlayerColor[][],
-    width: number,
-    height: number,
+    board: BoardState,
     start?: JGOFNumericPlayerColor[][],
 ): JGOFIntersection[] {
+    const { width, height } = board;
     const given =
         typeof highlight.stones === "string"
             ? decodeMoves(highlight.stones, width, height)
             : highlight.stones;
     const seen = new Set<number>();
     const ret: JGOFIntersection[] = [];
-    const add = (x: number, y: number) => {
-        const key = y * width + x;
-        if (!seen.has(key)) {
-            seen.add(key);
+    const add = ({ x, y }: JGOFIntersection) => {
+        if (!seen.has(y * width + x)) {
+            seen.add(y * width + x);
             ret.push({ x, y });
         }
     };
-    const on_board = (x: number, y: number) => x >= 0 && y >= 0 && x < width && y < height;
 
     for (const pt of given) {
-        if (!on_board(pt.x, pt.y)) {
+        if (pt.x < 0 || pt.y < 0 || pt.x >= width || pt.y >= height) {
             continue;
         }
         if (highlight.expand !== "chain") {
-            add(pt.x, pt.y);
+            add(pt);
             continue;
         }
-        const color = board[pt.y]?.[pt.x];
+        const color = board.board[pt.y][pt.x];
         const start_color = start?.[pt.y]?.[pt.x];
         if (!color || (start_color && start_color !== color) || seen.has(pt.y * width + pt.x)) {
             continue;
         }
-        const stack: JGOFIntersection[] = [{ x: pt.x, y: pt.y }];
-        add(pt.x, pt.y);
-        while (stack.length > 0) {
-            const { x, y } = stack.pop() as JGOFIntersection;
-            for (const [nx, ny] of [
-                [x - 1, y],
-                [x + 1, y],
-                [x, y - 1],
-                [x, y + 1],
-            ]) {
-                if (on_board(nx, ny) && board[ny][nx] === color && !seen.has(ny * width + nx)) {
-                    add(nx, ny);
-                    stack.push({ x: nx, y: ny });
-                }
-            }
-        }
+        board.getRawStoneString(pt.x, pt.y, true).forEach(add);
     }
     return ret;
+}
+
+/** One group highlight resolved for drawing: its color and its outlines in pixels. */
+export interface GroupHighlightOutline {
+    color: string;
+    loops: OutlineLoop[];
+}
+
+/** Everything needed to draw the group highlights. Equal keys draw the same. */
+export interface GroupHighlightDrawing {
+    outlines: GroupHighlightOutline[];
+    line_width: number;
+    key: string;
+}
+
+/** Where the cell grid is on screen, in pixels. */
+export interface GridPlacement {
+    /** The pixel position of grid corner `[0, 0]`. */
+    origin: PixelPoint;
+    /** The size of one cell. */
+    square_size: number;
+}
+
+/**
+ * `highlights` as outlines in pixels, for the stones on `board`. `start` is
+ * the board of the starting position (see {@link groupHighlightPoints}),
+ * `colors` the board theme's colors.
+ */
+export function groupHighlightDrawing(
+    highlights: readonly GroupHighlight[],
+    board: BoardState,
+    start: JGOFNumericPlayerColor[][] | undefined,
+    placement: GridPlacement,
+    colors: GroupHighlightColors,
+): GroupHighlightDrawing {
+    const ss = placement.square_size;
+    const line_width = Math.min(5, Math.max(1.5, ss * 0.075));
+    const layout: OutlineLayout = {
+        ...placement,
+        /* The line lies just inside the cells, so the outlines of two
+         * adjacent sets touch instead of covering each other. */
+        inset: line_width / 2,
+        convex_radius: ss * 0.36,
+        concave_radius: ss * 0.26,
+    };
+    const resolved = highlights
+        .map((highlight) => ({
+            color: colors[highlight.kind ?? "target"],
+            points: groupHighlightPoints(highlight, board, start),
+        }))
+        .filter(({ points }) => points.length > 0);
+    return {
+        outlines: resolved.map(({ color, points }) => ({
+            color,
+            loops: boundaryLoops(points).map((loop) => roundedLoop(loop, layout)),
+        })),
+        line_width,
+        key: [
+            placement.origin.join(","),
+            ss,
+            ...resolved.map(
+                ({ color, points }) =>
+                    `${color}:${points
+                        .map((p) => p.y * board.width + p.x)
+                        .sort((a, b) => a - b)
+                        .join(";")}`,
+            ),
+        ].join("|"),
+    };
 }
 
 function cornerKey(c: GridCorner): string {

@@ -17,6 +17,7 @@
 import {
     boundaryLoops,
     DARK_BOARD_GROUP_HIGHLIGHT_COLORS,
+    groupHighlightDrawing,
     groupHighlightPoints,
     LIGHT_BOARD_GROUP_HIGHLIGHT_COLORS,
     OutlineLayout,
@@ -25,6 +26,7 @@ import {
     traceOutline,
 } from "../../src/Goban/group_highlights";
 import { JGOFIntersection, JGOFNumericPlayerColor } from "../../src/engine/formats/JGOF";
+import { BoardState } from "../../src/engine/BoardState";
 import { THEMES } from "../../src/Goban/themes";
 import { callbacks } from "../../src/Goban/callbacks";
 
@@ -37,6 +39,11 @@ function board(...rows: string[]): JGOFNumericPlayerColor[][] {
     return rows.map((row) =>
         row.split("").map((c) => (c === "X" ? 1 : c === "O" ? 2 : 0) as JGOFNumericPlayerColor),
     );
+}
+
+/** A board state from rows, as {@link board} reads them. */
+function state(...rows: string[]): BoardState {
+    return new BoardState({ board: board(...rows) });
 }
 
 const LAYOUT: OutlineLayout = {
@@ -271,7 +278,7 @@ describe("outline paths", () => {
 });
 
 describe("groupHighlightPoints", () => {
-    const b = board(
+    const b = state(
         // 0123
         "XX.O", // 0
         ".X.O", // 1
@@ -280,31 +287,31 @@ describe("groupHighlightPoints", () => {
     );
 
     test("points are taken exactly as given, stone or not", () => {
-        expect(groupHighlightPoints({ stones: pts([0, 0], [2, 1]) }, b, 4, 4)).toEqual(
+        expect(groupHighlightPoints({ stones: pts([0, 0], [2, 1]) }, b)).toEqual(
             pts([0, 0], [2, 1]),
         );
     });
 
     test("packed coordinates are decoded", () => {
-        expect(groupHighlightPoints({ stones: "aacb" }, b, 4, 4)).toEqual(pts([0, 0], [2, 1]));
+        expect(groupHighlightPoints({ stones: "aacb" }, b)).toEqual(pts([0, 0], [2, 1]));
     });
 
     test("duplicates and points off the board are dropped", () => {
-        expect(
-            groupHighlightPoints({ stones: pts([0, 0], [0, 0], [4, 0], [-1, 2]) }, b, 4, 4),
-        ).toEqual(pts([0, 0]));
+        expect(groupHighlightPoints({ stones: pts([0, 0], [0, 0], [4, 0], [-1, 2]) }, b)).toEqual(
+            pts([0, 0]),
+        );
     });
 
     test("chain grows each stone to its whole chain", () => {
-        const got = groupHighlightPoints({ stones: "ab", expand: "chain" }, b, 4, 4);
+        const got = groupHighlightPoints({ stones: "ab", expand: "chain" }, b);
         expect(got).toEqual([]);
-        const chain = groupHighlightPoints({ stones: "aa", expand: "chain" }, b, 4, 4);
+        const chain = groupHighlightPoints({ stones: "aa", expand: "chain" }, b);
         expect(chain).toHaveLength(3);
         expect(chain).toEqual(expect.arrayContaining(pts([0, 0], [1, 0], [1, 1])));
     });
 
     test("chain does not cross to the other color or a diagonal", () => {
-        const chain = groupHighlightPoints({ stones: pts([3, 0]), expand: "chain" }, b, 4, 4);
+        const chain = groupHighlightPoints({ stones: pts([3, 0]), expand: "chain" }, b);
         expect(chain).toEqual(expect.arrayContaining(pts([3, 0], [3, 1], [3, 2], [2, 2])));
         expect(chain).toHaveLength(4);
     });
@@ -313,8 +320,6 @@ describe("groupHighlightPoints", () => {
         const chain = groupHighlightPoints(
             { stones: pts([2, 0], [0, 0], [1, 1], [0, 3]), expand: "chain" },
             b,
-            4,
-            4,
         );
         expect(chain).toHaveLength(4);
         expect(chain).toEqual(expect.arrayContaining(pts([0, 0], [1, 0], [1, 1], [0, 3])));
@@ -330,23 +335,66 @@ describe("groupHighlightPoints with a starting position", () => {
 
     test("a point that changed color since the start is dropped", () => {
         /* The black stones were captured and white played at (0, 0). */
-        const now = board("O...", ".O..");
-        expect(groupHighlightPoints({ stones: "aaba", expand: "chain" }, now, 4, 2, start)).toEqual(
-            [],
-        );
+        const now = state("O...", ".O..");
+        expect(groupHighlightPoints({ stones: "aaba", expand: "chain" }, now, start)).toEqual([]);
     });
 
     test("a point that kept its color still grows to its chain", () => {
-        const now = board("XXX.", ".O..");
-        const chain = groupHighlightPoints({ stones: "aa", expand: "chain" }, now, 4, 2, start);
+        const now = state("XXX.", ".O..");
+        const chain = groupHighlightPoints({ stones: "aa", expand: "chain" }, now, start);
         expect(chain).toHaveLength(3);
     });
 
     test("a point empty at the start takes any stone", () => {
-        const now = board("XXO.", ".O..");
-        expect(groupHighlightPoints({ stones: "ca", expand: "chain" }, now, 4, 2, start)).toEqual(
+        const now = state("XXO.", ".O..");
+        expect(groupHighlightPoints({ stones: "ca", expand: "chain" }, now, start)).toEqual(
             pts([2, 0]),
         );
+    });
+});
+
+describe("groupHighlightDrawing", () => {
+    const b = state("XX..", "...O", "....");
+    const placement = { origin: [0, 0] as [number, number], square_size: 20 };
+    const draw = (
+        highlights: Parameters<typeof groupHighlightDrawing>[0],
+        colors = LIGHT_BOARD_GROUP_HIGHLIGHT_COLORS,
+        at = placement,
+    ) => groupHighlightDrawing(highlights, b, undefined, at, colors);
+
+    test("each highlight with points is one outline in its kind's color", () => {
+        const drawing = draw([
+            { stones: "aa", expand: "chain" },
+            { stones: "db", kind: "rival" },
+            { stones: "cc", expand: "chain" },
+        ]);
+        expect(drawing.outlines.map((o) => o.color)).toEqual([
+            LIGHT_BOARD_GROUP_HIGHLIGHT_COLORS.target,
+            LIGHT_BOARD_GROUP_HIGHLIGHT_COLORS.rival,
+        ]);
+        expect(drawing.outlines[0].loops).toHaveLength(1);
+        expect(drawing.line_width).toBe(1.5);
+    });
+
+    test("no highlights draw nothing", () => {
+        expect(draw([]).outlines).toEqual([]);
+    });
+
+    test("the key changes with the points, the colors and the placement only", () => {
+        const base = draw([{ stones: "aa", expand: "chain" }]).key;
+        expect(draw([{ stones: "ba", expand: "chain" }]).key).toBe(base);
+        expect(draw([{ stones: "aa" }]).key).not.toBe(base);
+        expect(
+            draw([{ stones: "aa", expand: "chain" }], DARK_BOARD_GROUP_HIGHLIGHT_COLORS).key,
+        ).not.toBe(base);
+        expect(
+            draw([{ stones: "aa", expand: "chain" }], undefined, { ...placement, square_size: 30 })
+                .key,
+        ).not.toBe(base);
+        expect(
+            draw([{ stones: "aa", expand: "chain" }], undefined, { ...placement, origin: [5, 0] })
+                .key,
+        ).not.toBe(base);
     });
 });
 

@@ -1194,7 +1194,7 @@ describe("group highlights (SVG)", () => {
             highlightConfig({
                 group_highlights: [
                     { stones: "aabaab", kind: "target" },
-                    { stones: "dd", kind: "rival", color: "#123456" },
+                    { stones: "dd", kind: "rival" },
                 ],
             }),
         );
@@ -1203,7 +1203,7 @@ describe("group highlights (SVG)", () => {
         expect(drawn.length).toBe(2);
         expect(drawn[0].getAttribute("fill")).toBe("none");
         expect(drawn[0].getAttribute("stroke")).toBe("#1e88e5");
-        expect(drawn[1].getAttribute("stroke")).toBe("#123456");
+        expect(drawn[1].getAttribute("stroke")).toBe("#e8590c");
         expect(drawn[0].getAttribute("d")).toMatch(/^M.* Z$/);
         const layer = (goban as any).group_highlight_layer as SVGGraphicsElement;
         expect(layer.previousSibling).toBe((goban as any).grid_layer);

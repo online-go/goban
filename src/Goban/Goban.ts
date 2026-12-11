@@ -23,11 +23,9 @@ import { getRelativeEventPosition } from "./canvas_utils";
 import { THEMES, THEMES_SORTED } from "./themes";
 import type { GobanTheme, GobanThemeBackgroundCSS } from "./themes/GobanTheme";
 import {
-    boundaryLoops,
-    groupHighlightPoints,
     GroupHighlightColors,
-    OutlineLoop,
-    roundedLoop,
+    GroupHighlightDrawing,
+    groupHighlightDrawing,
 } from "./group_highlights";
 
 export const GOBAN_FONT = "Verdana,Arial,sans-serif";
@@ -150,19 +148,6 @@ const DOUBLE_CLICK_TIMEOUT_MS = 500;
  * You can't create an instance of a Goban directly, you have to create an instance of
  * one of the renderers, such as GobanSVG.
  */
-/** One group highlight resolved for drawing: its color and its outlines in pixels. */
-export interface GroupHighlightOutline {
-    color: string;
-    loops: OutlineLoop[];
-}
-
-/** Everything needed to draw the group highlights; equal keys draw the same. */
-export interface GroupHighlightDrawing {
-    outlines: GroupHighlightOutline[];
-    line_width: number;
-    key: string;
-}
-
 export abstract class Goban extends OGSConnectivity {
     static THEMES = THEMES;
     static THEMES_SORTED = THEMES_SORTED;
@@ -789,50 +774,27 @@ export abstract class Goban extends OGSConnectivity {
     /**
      * The group highlights as outlines in pixels, for the board as it is
      * drawn now: square size, coordinate labels, bounds and stones.
-     * `colors` are the default colors of the board theme.
+     * `colors` are the colors of the board theme.
      */
     protected computeGroupHighlightDrawing(colors: GroupHighlightColors): GroupHighlightDrawing {
         const ss = this.square_size;
-        const line_width = Math.min(5, Math.max(1.5, ss * 0.075));
-        const outlines: GroupHighlightOutline[] = [];
-        if (this.group_highlights.length > 0 && this.engine) {
-            let ox = this.draw_left_labels ? ss : 0;
-            let oy = this.draw_top_labels ? ss : 0;
-            if (this.bounds.left > 0) {
-                ox = -ss * this.bounds.left;
-            }
-            if (this.bounds.top > 0) {
-                oy = -ss * this.bounds.top;
-            }
-            /* Grid corner [i, j] is half a square up and left of the center of stone (i, j). */
-            const mid = this.computeMetrics().mid;
-            const layout = {
-                origin: [ox + mid - ss / 2, oy + mid - ss / 2] as [number, number],
-                square_size: ss,
-                /* The line lies just inside the cells, so the outlines of two
-                 * adjacent sets touch instead of covering each other. */
-                inset: line_width / 2,
-                convex_radius: ss * 0.36,
-                concave_radius: ss * 0.26,
-            };
-            for (const highlight of this.group_highlights) {
-                const points = groupHighlightPoints(
-                    highlight,
-                    this.engine.board,
-                    this.width,
-                    this.height,
-                    this.engine.move_tree?.state?.board,
-                );
-                if (points.length === 0) {
-                    continue;
-                }
-                outlines.push({
-                    color: highlight.color ?? colors[highlight.kind ?? "target"],
-                    loops: boundaryLoops(points).map((loop) => roundedLoop(loop, layout)),
-                });
-            }
+        let ox = this.draw_left_labels ? ss : 0;
+        let oy = this.draw_top_labels ? ss : 0;
+        if (this.bounds.left > 0) {
+            ox = -ss * this.bounds.left;
         }
-        return { outlines, line_width, key: JSON.stringify([line_width, outlines]) };
+        if (this.bounds.top > 0) {
+            oy = -ss * this.bounds.top;
+        }
+        /* Grid corner [i, j] is half a square up and left of the center of stone (i, j). */
+        const corner = this.computeMetrics().mid - ss / 2;
+        return groupHighlightDrawing(
+            this.group_highlights,
+            this.engine,
+            this.engine?.move_tree?.state?.board,
+            { origin: [ox + corner, oy + corner], square_size: ss },
+            colors,
+        );
     }
 
     public computeMetrics(): GobanMetrics {
