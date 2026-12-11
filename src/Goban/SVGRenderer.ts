@@ -40,6 +40,7 @@ import {
 } from "./Goban";
 import { ColoredCircle, AI_QUALITY_BADGES, AI_QUALITY_BADGE } from "./InteractiveBase";
 import { AIQualityMark } from "../engine/MoveTree";
+import { outlineSvgPath } from "./group_highlights";
 
 //import { GobanCanvasConfig, GobanCanvasInterface } from "./GobanCanvas";
 
@@ -133,6 +134,8 @@ export class SVGRenderer extends Goban implements GobanSVGInterface {
     private lines_layer?: SVGGraphicsElement;
     private grid_background_layer?: SVGImageElement;
     private crosshair_layer?: SVGGraphicsElement;
+    private group_highlight_layer?: SVGGraphicsElement;
+    private group_highlight_key?: string;
     private coordinate_labels_layer?: SVGGraphicsElement;
     private grid: Array<Array<SVGGraphicsElement>> = [];
     public grid_layer?: SVGGraphicsElement;
@@ -321,6 +324,7 @@ export class SVGRenderer extends Goban implements GobanSVGInterface {
         // references so late updateLastMoveCrosshair() calls early-return and the
         // detached subtree can be GC'd (mirrors the Canvas detachCrosshairLayer).
         delete this.crosshair_layer;
+        delete this.group_highlight_layer;
         delete this.grid_layer;
         delete this.grid_background_layer;
 
@@ -3858,6 +3862,8 @@ export class SVGRenderer extends Goban implements GobanSVGInterface {
             }
         }
 
+        this.drawGroupHighlights(force_clear);
+
         if (this.pen_marks) {
             if (force_clear) {
                 this.detachPenLayer();
@@ -3866,6 +3872,48 @@ export class SVGRenderer extends Goban implements GobanSVGInterface {
         }
         this.updateLastMoveCrosshair();
         this.move_tree_redraw();
+    }
+
+    /* Draws the group highlight outlines in their own layer, just above the
+     * stones. The layer is rebuilt only when what it shows changes. */
+    private drawGroupHighlights(force_clear?: boolean): void {
+        if (!this.grid_layer) {
+            return;
+        }
+        const drawing = this.computeGroupHighlightDrawing(
+            this.theme_board.getGroupHighlightColors(),
+        );
+        if (drawing.outlines.length === 0) {
+            this.group_highlight_layer?.remove();
+            delete this.group_highlight_layer;
+            delete this.group_highlight_key;
+            return;
+        }
+        if (!this.group_highlight_layer) {
+            this.group_highlight_layer = document.createElementNS(
+                "http://www.w3.org/2000/svg",
+                "g",
+            );
+            this.group_highlight_layer.setAttribute("class", "group-highlights");
+            this.group_highlight_layer.setAttribute("pointer-events", "none");
+        }
+        const layer = this.group_highlight_layer;
+        if (layer.previousSibling !== this.grid_layer) {
+            this.svg.insertBefore(layer, this.grid_layer.nextSibling);
+        }
+        if (!force_clear && this.group_highlight_key === drawing.key) {
+            return;
+        }
+        this.group_highlight_key = drawing.key;
+        layer.innerHTML = "";
+        for (const outline of drawing.outlines) {
+            const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+            path.setAttribute("d", outlineSvgPath(outline.loops));
+            path.setAttribute("fill", "none");
+            path.setAttribute("stroke", outline.color);
+            path.setAttribute("stroke-width", drawing.line_width.toString());
+            layer.appendChild(path);
+        }
     }
 
     public showMessage(
