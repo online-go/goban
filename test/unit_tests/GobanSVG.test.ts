@@ -1229,30 +1229,62 @@ describe("group highlights (SVG)", () => {
         goban.destroy();
     });
 
-    test("a chain highlight follows the stones on the board", () => {
-        const goban = new SVGRenderer(
-            highlightConfig({ group_highlights: [{ stones: "aa", expand: "chain" }] }),
-        );
-        goban.redraw(true);
-        const before = paths(goban)[0].getAttribute("d");
-        goban.engine.editPlace(2, 0, 1);
-        goban.redraw();
-        const after = paths(goban)[0].getAttribute("d");
-        expect(after).not.toBe(before);
-        goban.destroy();
+    test("a chain highlight follows play: it grows, goes with a capture, and skips a new stone of the other color", () => {
+        jest.useFakeTimers();
+        try {
+            /* White (3,3) is the target; black stands on (3,2) and (2,3). */
+            const goban = new SVGRenderer(
+                highlightConfig({
+                    initial_state: { black: "dccd", white: "dd" },
+                    group_highlights: [{ stones: "dd", expand: "chain" }],
+                }),
+            );
+            goban.redraw(true);
+            const single = paths(goban)[0].getAttribute("d");
+
+            goban.engine.place(4, 3); // black
+            goban.engine.place(3, 4); // white extends the target
+            jest.advanceTimersByTime(10);
+            expect(paths(goban).length).toBe(1);
+            expect(paths(goban)[0].getAttribute("d")).not.toBe(single);
+
+            goban.engine.place(2, 4); // black
+            goban.engine.place(0, 0); // white, elsewhere
+            goban.engine.place(4, 4); // black captures the target
+            expect(goban.engine.board[3][3]).toBe(0);
+            jest.advanceTimersByTime(10);
+            expect(paths(goban).length).toBe(0);
+
+            goban.engine.place(0, 1); // white, elsewhere
+            goban.engine.place(3, 3); // black, where the target was
+            jest.advanceTimersByTime(10);
+            expect(paths(goban).length).toBe(0);
+            goban.destroy();
+        } finally {
+            jest.useRealTimers();
+        }
     });
 
-    test("a chain highlight drops a point that now holds the other color", () => {
-        const goban = new SVGRenderer(
-            highlightConfig({ group_highlights: [{ stones: "dd", expand: "chain" }] }),
-        );
-        goban.redraw(true);
-        expect(paths(goban).length).toBe(1);
-        /* The white stone is gone and black stands where it was. */
-        goban.engine.editPlace(3, 3, 1);
-        goban.redraw();
-        expect(paths(goban).length).toBe(0);
-        goban.destroy();
+    test("a theme change strokes with the new theme's colors", () => {
+        let board = "Kaya";
+        callbacks.getSelectedThemes = () => ({ ...selectedThemes(), board });
+        try {
+            const goban = new SVGRenderer(
+                highlightConfig({
+                    group_highlights: [{ stones: "aa" }, { stones: "dd", kind: "rival" }],
+                }),
+            );
+            goban.redraw(true);
+            const strokes = () => paths(goban).map((p) => p.getAttribute("stroke"));
+            expect(strokes()).toEqual(["#1e88e5", "#e8590c"]);
+
+            board = "Night Play";
+            goban.setTheme({ ...selectedThemes(), board }, false);
+            expect(strokes()).toEqual(["#64b5f6", "#ffa94d"]);
+            goban.destroy();
+        } finally {
+            delete callbacks.getSelectedThemes;
+        }
     });
 
     test("load() without highlights clears them", () => {
