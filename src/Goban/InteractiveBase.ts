@@ -403,7 +403,6 @@ export abstract class GobanInteractive extends GobanBase {
         this.pen_marks = [];
 
         this.config = repair_config(config);
-        this.group_highlights = config.group_highlights ?? [];
         this.__draw_state = makeMatrix(this.width, this.height, "");
         this.game_id =
             (typeof config.game_id === "string" ? parseInt(config.game_id) : config.game_id) || 0;
@@ -906,9 +905,7 @@ export abstract class GobanInteractive extends GobanBase {
         if (this.config.marks && this.engine) {
             this.setMarks(this.config.marks);
         }
-        if (config.group_highlights !== undefined) {
-            this.group_highlights = config.group_highlights;
-        }
+        this.group_highlights = config.group_highlights ?? [];
         this.conditional_path = "";
         this.currently_my_cmove = false;
         this.setConditionalTree();
@@ -1556,11 +1553,6 @@ export abstract class GobanInteractive extends GobanBase {
         if (!dont_draw) {
             this.redraw();
         }
-    }
-
-    /** The highlights last set by {@link setGroupHighlights} or the `group_highlights` config. */
-    public getGroupHighlights(): GroupHighlight[] {
-        return [...this.group_highlights];
     }
 
     public setColoredMarks(colored_marks: {

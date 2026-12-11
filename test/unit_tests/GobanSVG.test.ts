@@ -1222,7 +1222,6 @@ describe("group highlights (SVG)", () => {
         goban.setGroupHighlights([{ stones: [{ x: 0, y: 0 }], expand: "chain" }]);
         expect(paths(goban).length).toBe(1);
         expect(paths(goban)[0].getAttribute("d")).not.toBe(single);
-        expect(goban.getGroupHighlights()).toEqual([{ stones: [{ x: 0, y: 0 }], expand: "chain" }]);
 
         goban.setGroupHighlights([]);
         expect(paths(goban).length).toBe(0);
@@ -1252,6 +1251,16 @@ describe("group highlights (SVG)", () => {
         /* The white stone is gone and black stands where it was. */
         goban.engine.editPlace(3, 3, 1);
         goban.redraw();
+        expect(paths(goban).length).toBe(0);
+        goban.destroy();
+    });
+
+    test("load() without highlights clears them", () => {
+        const goban = new SVGRenderer(highlightConfig({ group_highlights: [{ stones: "dd" }] }));
+        goban.redraw(true);
+        expect(paths(goban).length).toBe(1);
+        goban.load(highlightConfig());
+        goban.redraw(true);
         expect(paths(goban).length).toBe(0);
         goban.destroy();
     });
