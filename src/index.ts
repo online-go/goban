@@ -28,6 +28,7 @@ export * from "./Goban/NativeTransport";
 export * from "./Goban/NativeSpec";
 export * from "./Goban/NativeThemeAssets";
 export * from "./Goban/MoveTreeCanvas";
+export * from "./Goban/group_highlights";
 export * from "./Goban/themes";
 export * from "./Goban/themes/GobanTheme";
 export * from "./Goban/Goban";
