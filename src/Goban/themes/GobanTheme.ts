@@ -17,6 +17,7 @@
 import { GobanBase } from "../../GobanBase";
 import { ShadowTheme, CustomShadowConfig } from "../Goban";
 import { callbacks } from "../callbacks";
+import { GroupHighlightColors, LIGHT_BOARD_GROUP_HIGHLIGHT_COLORS } from "../group_highlights";
 
 let last_def_uid = 0;
 
@@ -545,6 +546,11 @@ export class GobanTheme {
     /* Returns the color to be used to build the shadow the stone casts */
     public getShadowColor(_color?: string): string {
         return "#000000";
+    }
+
+    /** Returns the default colors of the group highlight outlines, by kind */
+    public getGroupHighlightColors(): GroupHighlightColors {
+        return LIGHT_BOARD_GROUP_HIGHLIGHT_COLORS;
     }
 
     public renderSVG(params: SVGStoneParameters, radius: number): SVGGraphicsElement {

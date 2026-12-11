@@ -40,6 +40,7 @@ import { JGOFIntersection, JGOFPlayerClock, JGOFNumericPlayerColor } from "../en
 import { AdHocClock, AdHocPauseControl } from "../engine/formats/AdHocFormat";
 import { StallingScoreEstimate } from "../engine/protocol";
 import { callbacks } from "./callbacks";
+import { GroupHighlight } from "./group_highlights";
 import {
     GobanBase,
     AnalysisTool,
@@ -304,6 +305,7 @@ export abstract class GobanInteractive extends GobanBase {
     protected errorHandler: (e: Error) => void;
     protected heatmap?: NumberMatrix;
     protected colored_circles?: Array<Array<ColoredCircle | undefined>>;
+    protected group_highlights: GroupHighlight[] = [];
     protected game_type: string;
     protected getPuzzlePlacementSetting?: () => PuzzlePlacementSetting;
     protected highlight_movetree_moves: boolean;
@@ -401,6 +403,7 @@ export abstract class GobanInteractive extends GobanBase {
         this.pen_marks = [];
 
         this.config = repair_config(config);
+        this.group_highlights = config.group_highlights ?? [];
         this.__draw_state = makeMatrix(this.width, this.height, "");
         this.game_id =
             (typeof config.game_id === "string" ? parseInt(config.game_id) : config.game_id) || 0;
@@ -902,6 +905,9 @@ export abstract class GobanInteractive extends GobanBase {
 
         if (this.config.marks && this.engine) {
             this.setMarks(this.config.marks);
+        }
+        if (config.group_highlights !== undefined) {
+            this.group_highlights = config.group_highlights;
         }
         this.conditional_path = "";
         this.currently_my_cmove = false;
@@ -1533,6 +1539,28 @@ export abstract class GobanInteractive extends GobanBase {
         if (!dont_draw) {
             this.redraw(true);
         }
+    }
+
+    /**
+     * Outlines groups of points: one smooth outline around each contiguous
+     * (4-connected) set of the points given, drawn over the board. Unlike
+     * marks, highlights belong to the board, not to a move, so they stay
+     * while the player moves through the game tree. With `expand: "chain"`
+     * they also follow the stones on the board shown.
+     *
+     * Each call replaces all highlights. Pass an empty list or nothing to
+     * clear them.
+     */
+    public setGroupHighlights(highlights?: GroupHighlight[] | null, dont_draw?: boolean): void {
+        this.group_highlights = highlights ? [...highlights] : [];
+        if (!dont_draw) {
+            this.redraw();
+        }
+    }
+
+    /** The highlights last set by {@link setGroupHighlights} or the `group_highlights` config. */
+    public getGroupHighlights(): GroupHighlight[] {
+        return [...this.group_highlights];
     }
 
     public setColoredMarks(colored_marks: {

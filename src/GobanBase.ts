@@ -41,6 +41,7 @@ import { AdHocPackedMove } from "./engine/formats/AdHocFormat";
 import { MessageID } from "./engine/messages";
 import type { IGobanSocket } from "./engine/GobanSocket";
 import type { ServerToClient, GameChatLine } from "./engine/protocol";
+import type { GroupHighlight } from "./Goban/group_highlights";
 import { EventEmitter } from "eventemitter3";
 import { setGobanCallbacks } from "./Goban/callbacks";
 
@@ -108,6 +109,8 @@ export interface GobanConfig extends GobanEngineConfig, PuzzleConfig {
     auth?: string;
     time_control?: JGOFTimeControl;
     marks?: { [mark: string]: string };
+    /** Outlines around groups of points; see `setGroupHighlights`. */
+    group_highlights?: GroupHighlight[];
 
     //
     isPlayerOwner?: () => boolean;
