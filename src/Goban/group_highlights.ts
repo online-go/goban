@@ -26,7 +26,6 @@
 import type { BoardState } from "../engine/BoardState";
 import { JGOFIntersection, JGOFNumericPlayerColor } from "../engine/formats/JGOF";
 import { decodeMoves } from "../engine/util/move_encoding";
-import type { GobanBounds } from "../GobanBase";
 
 /** The named kinds of highlight. Each kind has a theme-aware default color. */
 export type GroupHighlightKind = "target" | "rival";
@@ -177,8 +176,12 @@ export interface GridPlacement {
     origin: PixelPoint;
     /** The size of one cell. */
     square_size: number;
-    /** The cells drawn, inclusive. The default is the whole board. */
-    bounds?: GobanBounds;
+    /**
+     * The size of the drawing, in pixels, from `[0, 0]`. The line is moved
+     * out only into cells that are wholly inside it. The default is the
+     * board's cells.
+     */
+    area?: PixelPoint;
 }
 
 /**
@@ -206,26 +209,24 @@ export function groupHighlightDrawing(
     const highlighted = new Set(
         resolved.flatMap(({ points }) => points.map((p) => p.y * board.width + p.x)),
     );
-    const bounds = placement.bounds ?? {
-        left: 0,
-        top: 0,
-        right: board.width - 1,
-        bottom: board.height - 1,
-    };
+    const [ox, oy] = placement.origin;
+    const [area_width, area_height] = placement.area ?? [
+        ox + board.width * ss,
+        oy + board.height * ss,
+    ];
     const layout: OutlineLayout = {
         ...placement,
-        /* Next to a stone, another set or the edge of the drawing, the line
-         * lies just inside the cells. Next to an empty point it leaves a
-         * gap between itself and the stones. */
+        /* The line goes around the set with a gap between it and the stones.
+         * Where it would cover the outline of another set or be cut off at
+         * the edge of the drawing, it lies just inside the cells instead. */
         inset: line_width / 2,
         outset: gap + line_width / 2,
         room: (x, y) =>
-            x >= bounds.left &&
-            x <= bounds.right &&
-            y >= bounds.top &&
-            y <= bounds.bottom &&
-            board.board[y]?.[x] === 0 &&
-            !highlighted.has(y * board.width + x),
+            ox + x * ss >= -0.5 &&
+            oy + y * ss >= -0.5 &&
+            ox + (x + 1) * ss <= area_width + 0.5 &&
+            oy + (y + 1) * ss <= area_height + 0.5 &&
+            !(x >= 0 && x < board.width && highlighted.has(y * board.width + x)),
         convex_radius: ss * 0.36,
         concave_radius: ss * 0.26,
     };

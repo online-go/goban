@@ -787,12 +787,17 @@ export abstract class Goban extends OGSConnectivity {
             oy = -ss * this.bounds.top;
         }
         /* Grid corner [i, j] is half a square up and left of the center of stone (i, j). */
-        const corner = this.computeMetrics().mid - ss / 2;
+        const metrics = this.computeMetrics();
+        const corner = metrics.mid - ss / 2;
         return groupHighlightDrawing(
             this.group_highlights,
             this.engine,
             this.engine?.move_tree?.state?.board,
-            { origin: [ox + corner, oy + corner], square_size: ss, bounds: this.bounds },
+            {
+                origin: [ox + corner, oy + corner],
+                square_size: ss,
+                area: [metrics.width, metrics.height],
+            },
             colors,
         );
     }

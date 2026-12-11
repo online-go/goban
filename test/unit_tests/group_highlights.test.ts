@@ -422,37 +422,41 @@ describe("groupHighlightDrawing", () => {
         expect(drawing.line_width).toBe(1.5);
     });
 
-    test("the line leaves a gap only next to an empty point that is drawn and not highlighted", () => {
+    test("the line goes around the stones with a gap, next to stones and empty points alike", () => {
         const corners = (d: ReturnType<typeof draw>) => d.outlines[0].loops[0].map((c) => c.corner);
-        /* Inset 0.75, outset 1.75. Off the board and next to the black stone
-         * the line stays in; below, the point is empty. */
+        /* Inset 0.75, outset 1.75. Right of a1 is a stone, below it an empty
+         * point; off the board, the drawing ends. */
         expect(corners(draw([{ stones: "aa" }]))).toEqual([
             [0.75, 0.75],
-            [19.25, 0.75],
-            [19.25, 21.75],
+            [21.75, 0.75],
+            [21.75, 21.75],
             [0.75, 21.75],
         ]);
-        expect(corners(draw([{ stones: "aa" }, { stones: "ab", kind: "rival" }]))[2]).toEqual([
-            19.25, 19.25,
-        ]);
-        expect(
-            corners(
-                draw([{ stones: "aa" }], undefined, {
-                    ...placement,
-                    bounds: { left: 0, top: 0, right: 3, bottom: 0 },
-                }),
-            )[2],
-        ).toEqual([19.25, 19.25]);
     });
 
-    test("the key changes when a stone next to the outline changes", () => {
-        const before = draw([{ stones: "db", expand: "chain" }]).key;
-        b.board[1][2] = 1;
-        try {
-            expect(draw([{ stones: "db", expand: "chain" }]).key).not.toBe(before);
-        } finally {
-            b.board[1][2] = 0;
-        }
+    test("where two outlines meet, each stays on its own side", () => {
+        const drawing = draw([{ stones: "aa" }, { stones: "ab", kind: "rival" }]);
+        expect(drawing.outlines[0].loops[0].map((c) => c.corner)).toContainEqual([21.75, 19.25]);
+        expect(drawing.outlines[1].loops[0].map((c) => c.corner)).toContainEqual([0.75, 20.75]);
+    });
+
+    test("the line goes out past the board edge only where the drawing has room", () => {
+        const corners = (at: GridPlacement) =>
+            draw([{ stones: "aa" }], undefined, at).outlines[0].loops[0].map((c) => c.corner);
+        expect(corners({ origin: [20, 20], square_size: 20, area: [120, 100] })[0]).toEqual([
+            18.25, 18.25,
+        ]);
+        expect(corners({ ...placement, area: [80, 20] })[2]).toEqual([21.75, 19.25]);
+    });
+
+    test("a point off the board is never taken for a highlighted point", () => {
+        /* Left of b1 is off the board; it must not alias d1 of the row above. */
+        const corners = draw([{ stones: "ab" }, { stones: "da", kind: "rival" }], undefined, {
+            origin: [20, 0],
+            square_size: 20,
+            area: [120, 60],
+        }).outlines[0].loops[0].map((c) => c.corner);
+        expect(corners[0]).toEqual([18.25, 18.25]);
     });
 
     test("no highlights draw nothing", () => {
