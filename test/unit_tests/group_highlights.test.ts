@@ -16,13 +16,17 @@
 
 import {
     boundaryLoops,
+    DARK_BOARD_GROUP_HIGHLIGHT_COLORS,
     groupHighlightPoints,
+    LIGHT_BOARD_GROUP_HIGHLIGHT_COLORS,
     OutlineLayout,
     outlineSvgPath,
     roundedLoop,
     traceOutline,
 } from "../../src/Goban/group_highlights";
 import { JGOFIntersection, JGOFNumericPlayerColor } from "../../src/engine/formats/JGOF";
+import { THEMES } from "../../src/Goban/themes";
+import { callbacks } from "../../src/Goban/callbacks";
 
 function pts(...coords: Array<[number, number]>): JGOFIntersection[] {
     return coords.map(([x, y]) => ({ x, y }));
@@ -314,5 +318,32 @@ describe("groupHighlightPoints", () => {
         );
         expect(chain).toHaveLength(4);
         expect(chain).toEqual(expect.arrayContaining(pts([0, 0], [1, 0], [1, 1], [0, 3])));
+    });
+});
+
+describe("theme highlight colors", () => {
+    afterEach(() => {
+        delete callbacks.customBoardColor;
+    });
+
+    test("wood and light boards use the light colors", () => {
+        for (const name of ["Plain", "Kaya", "Book"]) {
+            const theme = new THEMES["board"][name]();
+            expect(theme.getGroupHighlightColors()).toEqual(LIGHT_BOARD_GROUP_HIGHLIGHT_COLORS);
+        }
+    });
+
+    test("dark boards use the dark colors", () => {
+        for (const name of ["Night Play", "HNG Night"]) {
+            const theme = new THEMES["board"][name]();
+            expect(theme.getGroupHighlightColors()).toEqual(DARK_BOARD_GROUP_HIGHLIGHT_COLORS);
+        }
+    });
+
+    test("the custom board picks by its color", () => {
+        const theme = new THEMES["board"]["Custom"]();
+        expect(theme.getGroupHighlightColors()).toEqual(LIGHT_BOARD_GROUP_HIGHLIGHT_COLORS);
+        callbacks.customBoardColor = () => "#202020";
+        expect(theme.getGroupHighlightColors()).toEqual(DARK_BOARD_GROUP_HIGHLIGHT_COLORS);
     });
 });

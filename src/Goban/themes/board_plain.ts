@@ -19,6 +19,21 @@ import { ThemesInterface } from "./";
 import { callbacks } from "../callbacks";
 import { _ } from "../../engine/translate";
 import { blendWithInverseColor } from "../../engine/util/color";
+import {
+    DARK_BOARD_GROUP_HIGHLIGHT_COLORS,
+    GroupHighlightColors,
+    LIGHT_BOARD_GROUP_HIGHLIGHT_COLORS,
+} from "../group_highlights";
+
+/** True for a 6-digit hex color dark enough that light highlights read better on it. */
+function isDarkColor(color: string): boolean {
+    const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(color.trim());
+    if (!m) {
+        return false;
+    }
+    const [r, g, b] = [m[1], m[2], m[3]].map((h) => parseInt(h, 16));
+    return 0.299 * r + 0.587 * g + 0.114 * b < 110;
+}
 
 export default function (THEMES: ThemesInterface) {
     class Plain extends GobanTheme {
@@ -81,6 +96,12 @@ export default function (THEMES: ThemesInterface) {
         }
         override getLineColor(): string {
             return callbacks.customBoardLineColor ? callbacks.customBoardLineColor() : "#000000";
+        }
+        override getGroupHighlightColors(): GroupHighlightColors {
+            const board = callbacks.customBoardColor ? callbacks.customBoardColor() : "#DCB35C";
+            return isDarkColor(board)
+                ? DARK_BOARD_GROUP_HIGHLIGHT_COLORS
+                : LIGHT_BOARD_GROUP_HIGHLIGHT_COLORS;
         }
         override getFadedLineColor(): string {
             return blendWithInverseColor(
@@ -152,6 +173,9 @@ export default function (THEMES: ThemesInterface) {
         override getShadowColor(): string {
             return "#000000";
         }
+        override getGroupHighlightColors(): GroupHighlightColors {
+            return DARK_BOARD_GROUP_HIGHLIGHT_COLORS;
+        }
     }
 
     _("Night Play"); // ensure translation exists
@@ -193,6 +217,10 @@ export default function (THEMES: ThemesInterface) {
         override getShadowColor(): string {
             return "#181840";
         }
+        /* The default blue fades into the cyan board; a deeper blue does not. */
+        override getGroupHighlightColors(): GroupHighlightColors {
+            return { ...LIGHT_BOARD_GROUP_HIGHLIGHT_COLORS, target: "#1e3fd4" };
+        }
     }
 
     _("HNG"); // ensure translation exists
@@ -232,6 +260,9 @@ export default function (THEMES: ThemesInterface) {
         }
         override getShadowColor(): string {
             return "#000000";
+        }
+        override getGroupHighlightColors(): GroupHighlightColors {
+            return DARK_BOARD_GROUP_HIGHLIGHT_COLORS;
         }
     }
 
