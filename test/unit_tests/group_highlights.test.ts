@@ -463,6 +463,49 @@ describe("groupHighlightDrawing", () => {
         expect(draw([]).outlines).toEqual([]);
     });
 
+    test("the style defaults to outline", () => {
+        const drawing = draw([{ stones: "aa" }, { stones: "db", style: "outline" }]);
+        expect(drawing.outlines.map((o) => o.style)).toEqual(["outline", "outline"]);
+    });
+
+    test("a fill covers the same region as the outline, but reaches further past the stones", () => {
+        const corners = (d: ReturnType<typeof draw>) => d.outlines[0].loops[0].map((c) => c.corner);
+        const fill = draw([{ stones: "aa", style: "fill" }]);
+        expect(fill.outlines[0].style).toBe("fill");
+        expect(fill.outlines[0].color).toBe(LIGHT_BOARD_GROUP_HIGHLIGHT_COLORS.target);
+        expect(fill.fill_opacity).toBeGreaterThan(0);
+        expect(fill.fill_opacity).toBeLessThan(1);
+        /* The fill outset is 0.1 of a square; the drawing edge and a
+         * neighboring set still take the inset, as the outline does. */
+        expect(corners(fill)).toEqual([
+            [0.75, 0.75],
+            [22, 0.75],
+            [22, 22],
+            [0.75, 22],
+        ]);
+        const met = draw([
+            { stones: "aa", style: "fill" },
+            { stones: "ab", kind: "rival", style: "fill" },
+        ]);
+        expect(met.outlines[0].loops[0].map((c) => c.corner)).toContainEqual([22, 19.25]);
+    });
+
+    test("a fill keeps the hole of a ring", () => {
+        const ring = state("XXX", "X.X", "XXX");
+        const drawing = groupHighlightDrawing(
+            [{ stones: "aa", expand: "chain", style: "fill" }],
+            ring,
+            undefined,
+            placement,
+            LIGHT_BOARD_GROUP_HIGHLIGHT_COLORS,
+        );
+        expect(drawing.outlines[0].loops).toHaveLength(2);
+    });
+
+    test("the key changes with the style", () => {
+        expect(draw([{ stones: "aa", style: "fill" }]).key).not.toBe(draw([{ stones: "aa" }]).key);
+    });
+
     test("the key changes with the points, the colors and the placement only", () => {
         const base = draw([{ stones: "aa", expand: "chain" }]).key;
         expect(draw([{ stones: "ba", expand: "chain" }]).key).toBe(base);

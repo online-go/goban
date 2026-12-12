@@ -16,11 +16,12 @@
 
 /**
  * Group highlights: a smooth outline around each contiguous set of board
- * points, such as the stones a puzzle is about.
+ * points, such as the stones a puzzle is about, or a translucent fill of
+ * the board under and around them.
  *
  * This file holds the pure parts: which points a highlight covers, the
  * boundary of their union as closed loops of cell corners, and those loops
- * as rounded paths in pixels. The renderers only stroke the result.
+ * as rounded paths in pixels. The renderers only stroke or fill the result.
  */
 
 import type { BoardState } from "../engine/BoardState";
@@ -29,6 +30,15 @@ import { decodeMoves } from "../engine/util/move_encoding";
 
 /** The named kinds of highlight. Each kind has a theme-aware default color. */
 export type GroupHighlightKind = "target" | "rival";
+
+/**
+ * How a highlight is drawn.
+ *
+ * - `"outline"`: a line around the set, just above the stones.
+ * - `"fill"`: the same rounded region filled with a translucent color,
+ *   under the stones. It tints the board around and between the stones.
+ */
+export type GroupHighlightStyle = "outline" | "fill";
 
 /** One set of points to outline. */
 export interface GroupHighlight {
@@ -51,6 +61,9 @@ export interface GroupHighlight {
      *   captured stone was is not outlined.
      */
     expand?: "points" | "chain";
+
+    /** How the highlight is drawn. The default is `"outline"`. */
+    style?: GroupHighlightStyle;
 }
 
 /** The default colors of each kind, for one board theme. */
@@ -157,8 +170,13 @@ export function groupHighlightPoints(
     return ret;
 }
 
-/** One group highlight resolved for drawing: its color and its outlines in pixels. */
+/**
+ * One group highlight resolved for drawing: its style, its color and its
+ * outlines in pixels. A fill fills the loops with the even-odd rule, so a
+ * hole stays empty.
+ */
 export interface GroupHighlightOutline {
+    style: GroupHighlightStyle;
     color: string;
     loops: OutlineLoop[];
 }
@@ -166,9 +184,19 @@ export interface GroupHighlightOutline {
 /** Everything needed to draw the group highlights. Equal keys draw the same. */
 export interface GroupHighlightDrawing {
     outlines: GroupHighlightOutline[];
+    /** The width of an outline. */
     line_width: number;
+    /** The opacity of a fill. */
+    fill_opacity: number;
     key: string;
 }
+
+/**
+ * The opacity of a `"fill"` highlight. Only the board around the stones
+ * shows it, so it is high: at lower values blue over wood turns gray and
+ * orange over dark boards turns brown.
+ */
+export const GROUP_HIGHLIGHT_FILL_OPACITY = 0.6;
 
 /** Where the cell grid is on screen, in pixels. */
 export interface GridPlacement {
@@ -199,8 +227,10 @@ export function groupHighlightDrawing(
     const ss = placement.square_size;
     const line_width = Math.min(5, Math.max(1.5, ss * 0.075));
     const gap = Math.min(2, Math.max(0.5, ss * 0.025));
+    const fill_outset = ss * 0.1;
     const resolved = highlights
         .map((highlight) => ({
+            style: highlight.style ?? "outline",
             color: colors[highlight.kind ?? "target"],
             points: groupHighlightPoints(highlight, board, start),
         }))
@@ -214,7 +244,7 @@ export function groupHighlightDrawing(
         ox + board.width * ss,
         oy + board.height * ss,
     ];
-    const layout: OutlineLayout = {
+    const outline_layout: OutlineLayout = {
         ...placement,
         /* The line goes around the set with a gap between it and the stones.
          * Where it would cover the outline of another set or be cut off at
@@ -230,16 +260,27 @@ export function groupHighlightDrawing(
         convex_radius: ss * 0.36,
         concave_radius: ss * 0.26,
     };
-    const outlines = resolved.map(({ color, points }) => ({
-        color,
-        loops: boundaryLoops(points).map((loop) => roundedLoop(loop, layout)),
-    }));
+    /* A fill reaches further past the stones, so that the ring of board
+     * around them shows the color. It stops where a line would. */
+    const fill_layout: OutlineLayout = { ...outline_layout, outset: fill_outset };
+    const outlines = resolved.map(({ style, color, points }) => {
+        const layout = style === "fill" ? fill_layout : outline_layout;
+        return {
+            style,
+            color,
+            loops: boundaryLoops(points).map((loop) => roundedLoop(loop, layout)),
+        };
+    });
     return {
         outlines,
         line_width,
+        fill_opacity: GROUP_HIGHLIGHT_FILL_OPACITY,
         key: [
             line_width,
-            ...outlines.map(({ color, loops }) => `${color}:${outlineSvgPath(loops)}`),
+            GROUP_HIGHLIGHT_FILL_OPACITY,
+            ...outlines.map(
+                ({ style, color, loops }) => `${style}:${color}:${outlineSvgPath(loops)}`,
+            ),
         ].join("|"),
     };
 }
