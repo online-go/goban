@@ -999,6 +999,13 @@ describe("group highlights (canvas layer)", () => {
         };
     }
 
+    function highlightLayer(
+        goban: GobanCanvas,
+        style: "outline" | "fill" = "outline",
+    ): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | undefined {
+        return (goban as any).group_highlight_layers[style];
+    }
+
     test("attaches a highlight canvas just above the stones and strokes each highlight", () => {
         const goban = new GobanCanvas(
             highlightConfig({
@@ -1006,13 +1013,13 @@ describe("group highlights (canvas layer)", () => {
             }),
         );
         goban.redraw(true);
-        const layer = (goban as any).group_highlight_layer as HTMLCanvasElement | undefined;
+        const layer = highlightLayer(goban)?.canvas;
         expect(layer).toBeDefined();
         expect(layer?.className).toBe("GroupHighlightLayer");
         const board = (goban as any).board as HTMLCanvasElement;
         expect(board.nextSibling).toBe(layer);
 
-        const ctx = (goban as any).group_highlight_ctx as CanvasRenderingContext2D;
+        const ctx = highlightLayer(goban)!.ctx;
         const stroke = jest.spyOn(ctx, "stroke");
         goban.redraw(true);
         expect(stroke).toHaveBeenCalledTimes(2);
@@ -1024,20 +1031,47 @@ describe("group highlights (canvas layer)", () => {
         goban.destroy();
     });
 
+    test("a fill goes on its own canvas, under the stone canvas", () => {
+        const goban = new GobanCanvas(
+            highlightConfig({ group_highlights: [{ stones: "aabaab", style: "fill" }] }),
+        );
+        goban.redraw(true);
+        expect(highlightLayer(goban)).toBeUndefined();
+        const layer = highlightLayer(goban, "fill")!;
+        expect(layer.canvas.className).toBe("GroupHighlightFillLayer");
+        const board = (goban as any).board as HTMLCanvasElement;
+        const order = Array.from(board_div.children);
+        expect(order.indexOf(layer.canvas)).toBeLessThan(order.indexOf(board));
+        const shadow = (goban as any).shadow_layer as HTMLCanvasElement | undefined;
+        if (shadow) {
+            expect(order.indexOf(layer.canvas)).toBeLessThan(order.indexOf(shadow));
+        }
+
+        const fill = jest.spyOn(layer.ctx, "fill");
+        const stroke = jest.spyOn(layer.ctx, "stroke");
+        goban.redraw(true);
+        expect(fill).toHaveBeenCalledTimes(1);
+        expect(fill).toHaveBeenCalledWith("evenodd");
+        expect(stroke).not.toHaveBeenCalled();
+
+        goban.setGroupHighlights([{ stones: "aabaab" }]);
+        expect(highlightLayer(goban, "fill")).toBeUndefined();
+        expect(board_div.querySelector(".GroupHighlightFillLayer")).toBeNull();
+        expect(highlightLayer(goban)).toBeDefined();
+        goban.destroy();
+    });
+
     test("setSquareSize resizes the highlight canvas and draws it again", () => {
         const goban = new GobanCanvas(highlightConfig({ group_highlights: [{ stones: "dd" }] }));
         goban.redraw(true);
-        const layer = (goban as any).group_highlight_layer as HTMLCanvasElement;
+        const layer = highlightLayer(goban)!.canvas;
         const board = (goban as any).board as HTMLCanvasElement;
         expect(layer.style.width).toBe(board.style.width);
         const before = layer.style.width;
 
-        const stroke = jest.spyOn(
-            (goban as any).group_highlight_ctx as CanvasRenderingContext2D,
-            "stroke",
-        );
+        const stroke = jest.spyOn(highlightLayer(goban)!.ctx, "stroke");
         goban.setSquareSize(20);
-        expect((goban as any).group_highlight_layer).toBe(layer);
+        expect(highlightLayer(goban)?.canvas).toBe(layer);
         expect(layer.style.width).not.toBe(before);
         expect(layer.style.width).toBe(board.style.width);
         expect(stroke).toHaveBeenCalledTimes(1);
@@ -1047,17 +1081,17 @@ describe("group highlights (canvas layer)", () => {
     test("setGroupHighlights redraws, and an empty list removes the canvas", () => {
         const goban = new GobanCanvas(highlightConfig());
         goban.redraw(true);
-        expect((goban as any).group_highlight_layer).toBeUndefined();
+        expect(highlightLayer(goban)).toBeUndefined();
 
         goban.setGroupHighlights([{ stones: "dd" }]);
-        const ctx = (goban as any).group_highlight_ctx as CanvasRenderingContext2D;
+        const ctx = highlightLayer(goban)!.ctx;
         expect(ctx).toBeDefined();
         const stroke = jest.spyOn(ctx, "stroke");
         goban.setGroupHighlights([{ stones: "aa", expand: "chain" }]);
         expect(stroke).toHaveBeenCalledTimes(1);
 
         goban.setGroupHighlights([]);
-        expect((goban as any).group_highlight_layer).toBeUndefined();
+        expect(highlightLayer(goban)).toBeUndefined();
         expect(board_div.querySelector(".GroupHighlightLayer")).toBeNull();
         goban.destroy();
     });

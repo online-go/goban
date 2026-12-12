@@ -44,7 +44,7 @@ import {
     ResolvedBoardBackground,
 } from "./Goban";
 import { AI_QUALITY_BADGES, AI_QUALITY_BADGE } from "./InteractiveBase";
-import { traceOutline } from "./group_highlights";
+import { GroupHighlightStyle, traceOutline } from "./group_highlights";
 
 const __theme_cache: {
     [bw: string]: { [name: string]: { [size: string]: any } };
@@ -107,11 +107,16 @@ export class GobanCanvas extends Goban implements GobanCanvasInterface {
      * vertical lines are drawn as single strokes under the stones. */
     private crosshair_layer?: HTMLCanvasElement;
     private crosshair_ctx?: CanvasRenderingContext2D;
-    /* Canvas for the group highlight outlines, just above the stone canvas.
-     * Attached only while there are highlights to draw. */
-    private group_highlight_layer?: HTMLCanvasElement;
-    private group_highlight_ctx?: CanvasRenderingContext2D;
-    private group_highlight_key?: string;
+    /* A canvas for each group highlight style: outlines just above the stone
+     * canvas, fills just above the board background and under the shadows
+     * and stones. Each is attached only while it has something to draw. */
+    private group_highlight_layers: {
+        [style in GroupHighlightStyle]?: {
+            canvas: HTMLCanvasElement;
+            ctx?: CanvasRenderingContext2D;
+            key?: string;
+        };
+    } = {};
     private move_tree_widget: MoveTreeCanvas;
 
     private __borders_initialized: boolean = false;
@@ -253,7 +258,8 @@ export class GobanCanvas extends Goban implements GobanCanvasInterface {
         this.detachPenCanvas();
         this.detachShadowLayer();
         this.detachCrosshairLayer();
-        this.detachGroupHighlightLayer();
+        this.detachGroupHighlightLayer("outline");
+        this.detachGroupHighlightLayer("fill");
 
         if (this.message_timeout) {
             clearTimeout(this.message_timeout);
@@ -2738,7 +2744,8 @@ export class GobanCanvas extends Goban implements GobanCanvasInterface {
                     }
                 }
 
-                this.resizeGroupHighlightLayer();
+                this.resizeGroupHighlightLayer("outline");
+                this.resizeGroupHighlightLayer("fill");
 
                 if (this.grid_layer) {
                     resizeDeviceScaledCanvas(this.grid_layer, metrics.width, metrics.height);
@@ -2959,88 +2966,94 @@ export class GobanCanvas extends Goban implements GobanCanvasInterface {
         this.move_tree_redraw();
     }
 
-    private attachGroupHighlightLayer(): void {
-        if (this.group_highlight_layer || !this.parent) {
+    private attachGroupHighlightLayer(style: GroupHighlightStyle): void {
+        if (this.group_highlight_layers[style] || !this.parent) {
             return;
         }
-        const layer = createDeviceScaledCanvas(this.metrics.width, this.metrics.height);
-        if (!layer) {
+        const canvas = createDeviceScaledCanvas(this.metrics.width, this.metrics.height);
+        if (!canvas) {
             return;
         }
-        layer.setAttribute("id", "group-highlight-canvas");
-        layer.className = "GroupHighlightLayer";
+        const fill = style === "fill";
+        canvas.setAttribute("id", fill ? "group-highlight-fill-canvas" : "group-highlight-canvas");
+        canvas.className = fill ? "GroupHighlightFillLayer" : "GroupHighlightLayer";
+        /* The z-index variables set the stacking. The DOM order matches it,
+         * for hosts that do not define them. */
+        const before = fill
+            ? (this.shadow_layer ?? this.crosshair_layer ?? this.board)
+            : this.board.nextSibling;
         try {
-            this.parent.insertBefore(layer, this.board.nextSibling);
+            this.parent.insertBefore(canvas, before);
         } catch (e) {
             // Mirrors attachCrosshairLayer's fallback. Appended last, the layer
-            // still sits under the pen layer through --z-goban-group-highlight-layer.
-            console.warn("Error inserting group highlight layer after board", e);
+            // still sits in its place through its --z-goban-* variable.
+            console.warn("Error inserting group highlight layer", e);
             try {
-                this.parent.appendChild(layer);
+                this.parent.appendChild(canvas);
             } catch (e2) {
                 console.error(e2);
                 return;
             }
         }
-        this.group_highlight_layer = layer;
-        this.resizeGroupHighlightLayer();
+        this.group_highlight_layers[style] = { canvas };
+        this.resizeGroupHighlightLayer(style);
     }
 
-    /* Sizes the highlight canvas to the board. A resize clears the canvas, so
+    /* Sizes a highlight canvas to the board. A resize clears the canvas, so
      * the next draw must not skip on an unchanged key. */
-    private resizeGroupHighlightLayer(): void {
-        if (!this.group_highlight_layer) {
+    private resizeGroupHighlightLayer(style: GroupHighlightStyle): void {
+        const layer = this.group_highlight_layers[style];
+        if (!layer) {
             return;
         }
-        resizeDeviceScaledCanvas(
-            this.group_highlight_layer,
-            this.metrics.width,
-            this.metrics.height,
-        );
-        delete this.group_highlight_key;
-        const ctx = this.group_highlight_layer.getContext("2d", { willReadFrequently: true });
-        if (ctx) {
-            this.group_highlight_ctx = ctx;
-        } else {
-            // An optional overlay, like the crosshair: skip drawing rather than throw.
-            delete this.group_highlight_ctx;
-        }
+        resizeDeviceScaledCanvas(layer.canvas, this.metrics.width, this.metrics.height);
+        delete layer.key;
+        // An optional overlay, like the crosshair: without a context, skip drawing rather than throw.
+        layer.ctx = layer.canvas.getContext("2d", { willReadFrequently: true }) ?? undefined;
     }
 
-    private detachGroupHighlightLayer(): void {
-        this.group_highlight_layer?.remove();
-        delete this.group_highlight_layer;
-        delete this.group_highlight_ctx;
-        delete this.group_highlight_key;
+    private detachGroupHighlightLayer(style: GroupHighlightStyle): void {
+        this.group_highlight_layers[style]?.canvas.remove();
+        delete this.group_highlight_layers[style];
     }
 
-    /* Draws the group highlight outlines on their own canvas. The canvas is
+    /* Draws the group highlights, each style on its own canvas. A canvas is
      * redrawn only when what it shows changes. */
     private drawGroupHighlights(): void {
         const drawing = this.computeGroupHighlightDrawing(
             this.theme_board.getGroupHighlightColors(),
         );
-        if (drawing.outlines.length === 0) {
-            this.detachGroupHighlightLayer();
-            return;
-        }
-        this.attachGroupHighlightLayer();
-        const ctx = this.group_highlight_ctx;
-        if (!ctx || this.group_highlight_key === drawing.key) {
-            return;
-        }
-        this.group_highlight_key = drawing.key;
+        for (const style of ["outline", "fill"] as const) {
+            const shapes = drawing.outlines.filter((o) => o.style === style);
+            if (shapes.length === 0) {
+                this.detachGroupHighlightLayer(style);
+                continue;
+            }
+            this.attachGroupHighlightLayer(style);
+            const layer = this.group_highlight_layers[style];
+            const ctx = layer?.ctx;
+            if (!layer || !ctx || layer.key === drawing.key) {
+                continue;
+            }
+            layer.key = drawing.key;
 
-        ctx.clearRect(0, 0, this.metrics.width, this.metrics.height);
-        ctx.save();
-        ctx.lineWidth = drawing.line_width;
-        for (const outline of drawing.outlines) {
-            ctx.beginPath();
-            traceOutline(ctx, outline.loops);
-            ctx.strokeStyle = outline.color;
-            ctx.stroke();
+            ctx.clearRect(0, 0, this.metrics.width, this.metrics.height);
+            ctx.save();
+            ctx.lineWidth = drawing.line_width;
+            ctx.globalAlpha = style === "fill" ? drawing.fill_opacity : 1;
+            for (const shape of shapes) {
+                ctx.beginPath();
+                traceOutline(ctx, shape.loops);
+                if (style === "fill") {
+                    ctx.fillStyle = shape.color;
+                    ctx.fill("evenodd");
+                } else {
+                    ctx.strokeStyle = shape.color;
+                    ctx.stroke();
+                }
+            }
+            ctx.restore();
         }
-        ctx.restore();
     }
     public showMessage(
         message_id_or_error: MessageID,

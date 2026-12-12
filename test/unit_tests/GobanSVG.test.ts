@@ -1185,8 +1185,14 @@ describe("group highlights (SVG)", () => {
     }
 
     function paths(goban: SVGRenderer): SVGPathElement[] {
-        const layer = (goban as any).group_highlight_layer as SVGGraphicsElement | undefined;
-        return Array.from(layer?.querySelectorAll("path") ?? []);
+        return Array.from(highlightLayer(goban)?.querySelectorAll("path") ?? []);
+    }
+
+    function highlightLayer(
+        goban: SVGRenderer,
+        style: "outline" | "fill" = "outline",
+    ): SVGGraphicsElement | undefined {
+        return (goban as any).group_highlight_layers[style]?.layer;
     }
 
     test("draws one path per highlight from the config, above the stones", () => {
@@ -1205,8 +1211,38 @@ describe("group highlights (SVG)", () => {
         expect(drawn[0].getAttribute("stroke")).toBe("#1e88e5");
         expect(drawn[1].getAttribute("stroke")).toBe("#e8590c");
         expect(drawn[0].getAttribute("d")).toMatch(/^M.* Z$/);
-        const layer = (goban as any).group_highlight_layer as SVGGraphicsElement;
+        const layer = highlightLayer(goban)!;
         expect(layer.previousSibling).toBe((goban as any).grid_layer);
+        goban.destroy();
+    });
+
+    test("a fill is drawn under the grid lines, shadows and stones", () => {
+        const goban = new SVGRenderer(
+            highlightConfig({
+                group_highlights: [
+                    { stones: "aabaab", style: "fill" },
+                    { stones: "dd", kind: "rival" },
+                ],
+            }),
+        );
+        goban.redraw(true);
+        const fills = highlightLayer(goban, "fill")!;
+        const fill = fills.querySelector("path")!;
+        expect(fill.getAttribute("fill")).toBe("#1e88e5");
+        expect(fill.getAttribute("fill-rule")).toBe("evenodd");
+        expect(fill.getAttribute("stroke")).toBeNull();
+        expect(paths(goban).map((p) => p.getAttribute("stroke"))).toEqual(["#e8590c"]);
+
+        const order = Array.from((goban as any).svg.childNodes as NodeListOf<Node>);
+        const at = (node: Node) => order.indexOf(node);
+        expect(fills.nextSibling).toBe((goban as any).lines_layer);
+        expect(at(fills)).toBeLessThan(at((goban as any).shadow_layer));
+        expect(at(fills)).toBeLessThan(at((goban as any).grid_layer));
+
+        /* A switch to outlines removes the fill layer. */
+        goban.setGroupHighlights([{ stones: "aabaab" }]);
+        expect(highlightLayer(goban, "fill")).toBeUndefined();
+        expect(fills.parentNode).toBeNull();
         goban.destroy();
     });
 
@@ -1225,7 +1261,7 @@ describe("group highlights (SVG)", () => {
 
         goban.setGroupHighlights([]);
         expect(paths(goban).length).toBe(0);
-        expect((goban as any).group_highlight_layer).toBeUndefined();
+        expect(highlightLayer(goban)).toBeUndefined();
         goban.destroy();
     });
 
