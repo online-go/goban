@@ -424,19 +424,19 @@ describe("groupHighlightDrawing", () => {
 
     test("the line goes around the stones with a gap, next to stones and empty points alike", () => {
         const corners = (d: ReturnType<typeof draw>) => d.outlines[0].loops[0].map((c) => c.corner);
-        /* Inset 0.75, outset 1.75. Right of a1 is a stone, below it an empty
+        /* Inset 0.75, outset 1.25. Right of a1 is a stone, below it an empty
          * point; off the board, the drawing ends. */
         expect(corners(draw([{ stones: "aa" }]))).toEqual([
             [0.75, 0.75],
-            [21.75, 0.75],
-            [21.75, 21.75],
-            [0.75, 21.75],
+            [21.25, 0.75],
+            [21.25, 21.25],
+            [0.75, 21.25],
         ]);
     });
 
     test("where two outlines meet, each stays on its own side", () => {
         const drawing = draw([{ stones: "aa" }, { stones: "ab", kind: "rival" }]);
-        expect(drawing.outlines[0].loops[0].map((c) => c.corner)).toContainEqual([21.75, 19.25]);
+        expect(drawing.outlines[0].loops[0].map((c) => c.corner)).toContainEqual([21.25, 19.25]);
         expect(drawing.outlines[1].loops[0].map((c) => c.corner)).toContainEqual([0.75, 20.75]);
     });
 
@@ -444,9 +444,9 @@ describe("groupHighlightDrawing", () => {
         const corners = (at: GridPlacement) =>
             draw([{ stones: "aa" }], undefined, at).outlines[0].loops[0].map((c) => c.corner);
         expect(corners({ origin: [20, 20], square_size: 20, area: [120, 100] })[0]).toEqual([
-            18.25, 18.25,
+            18.75, 18.75,
         ]);
-        expect(corners({ ...placement, area: [80, 20] })[2]).toEqual([21.75, 19.25]);
+        expect(corners({ ...placement, area: [80, 20] })[2]).toEqual([21.25, 19.25]);
     });
 
     test("a point off the board is never taken for a highlighted point", () => {
@@ -456,7 +456,7 @@ describe("groupHighlightDrawing", () => {
             square_size: 20,
             area: [120, 60],
         }).outlines[0].loops[0].map((c) => c.corner);
-        expect(corners[0]).toEqual([18.25, 18.25]);
+        expect(corners[0]).toEqual([18.75, 18.75]);
     });
 
     test("no highlights draw nothing", () => {

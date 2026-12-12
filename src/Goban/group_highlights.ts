@@ -198,7 +198,7 @@ export function groupHighlightDrawing(
 ): GroupHighlightDrawing {
     const ss = placement.square_size;
     const line_width = Math.min(5, Math.max(1.5, ss * 0.075));
-    const gap = Math.min(4, Math.max(1, ss * 0.05));
+    const gap = Math.min(2, Math.max(0.5, ss * 0.025));
     const resolved = highlights
         .map((highlight) => ({
             color: colors[highlight.kind ?? "target"],
