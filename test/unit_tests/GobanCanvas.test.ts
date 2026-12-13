@@ -638,6 +638,42 @@ describe("onTap", () => {
             [0, 0, 0],
         ]);
     });
+    test("a puzzle reply that waits is dropped when the board moves elsewhere first", () => {
+        jest.useFakeTimers();
+        try {
+            const goban = new GobanCanvas(
+                basic3x3Config({
+                    mode: "puzzle",
+                    initial_player: "black",
+                    puzzle_opponent_move_mode: "automatic",
+                    getPuzzlePlacementSetting: () => ({ mode: "play" }),
+                    move_tree: {
+                        x: -1,
+                        y: -1,
+                        branches: [{ x: 0, y: 0, wrong_answer: true, branches: [{ x: 1, y: 0 }] }],
+                    },
+                }),
+            );
+            goban.enableStonePlacement();
+            const canvas = document.getElementById("board-canvas") as HTMLCanvasElement;
+
+            simulateMouseClick(canvas, { x: 0, y: 0 });
+            expect(goban.engine.board[0][0]).toBe(1);
+
+            goban.showFirst();
+            jest.advanceTimersByTime(1000);
+
+            expect(goban.engine.cur_move).toBe(goban.engine.move_tree);
+            expect(goban.engine.board).toEqual([
+                [0, 0, 0],
+                [0, 0, 0],
+                [0, 0, 0],
+            ]);
+            goban.destroy();
+        } finally {
+            jest.useRealTimers();
+        }
+    });
 });
 
 describe("last-move crosshair callback", () => {

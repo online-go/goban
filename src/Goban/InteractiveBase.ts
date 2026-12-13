@@ -1903,8 +1903,15 @@ export abstract class GobanInteractive extends GobanBase {
                                         this.engine.puzzle_opponent_move_mode !== "manual"
                                     ) {
                                         this.autoplaying_puzzle_move = true;
+                                        const scheduled_from = this.engine.cur_move;
                                         setTimeout(() => {
                                             this.autoplaying_puzzle_move = false;
+                                            /* The board moved elsewhere while the reply waited, for
+                                             * example to retry from an earlier position: the reply no
+                                             * longer applies there. */
+                                            if (this.engine.cur_move !== scheduled_from) {
+                                                return;
+                                            }
                                             puzzle_place(next.x, next.y);
                                             this.emit("update");
                                         }, this.puzzle_autoplace_delay);
