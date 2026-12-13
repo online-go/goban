@@ -1,0 +1,75 @@
+/*
+ * Copyright (C)  Online-Go.com
+ */
+
+(global as any).CLIENT = true;
+
+import { SVGRenderer } from "../../src/Goban/SVGRenderer";
+
+const DISPLAY_WIDTH = 400;
+const CORNER = { top: 0, left: 0, bottom: 4, right: 4 };
+const WHOLE = { top: 0, left: 0, bottom: 18, right: 18 };
+
+afterEach(() => {
+    document.body.innerHTML = "";
+});
+
+test("changing the bounds sizes the board for the new area and tells listeners", () => {
+    const board_div = document.createElement("div");
+    document.body.appendChild(board_div);
+    const goban = new SVGRenderer({
+        board_div,
+        width: 19,
+        height: 19,
+        square_size: "auto",
+        display_width: DISPLAY_WIDTH,
+        bounds: CORNER,
+    });
+    const zoomed_square_size = goban.square_size;
+    const updated = jest.fn();
+    goban.on("bounds.updated", updated);
+
+    goban.setBounds(WHOLE);
+    expect(goban.square_size).toBeLessThan(zoomed_square_size);
+    expect(goban.computeMetrics().width).toBeLessThanOrEqual(DISPLAY_WIDTH);
+    expect(updated).toHaveBeenLastCalledWith(WHOLE);
+
+    goban.setBounds({ ...WHOLE });
+    expect(updated).toHaveBeenCalledTimes(1);
+
+    goban.setBounds(CORNER);
+    expect(goban.square_size).toBe(zoomed_square_size);
+    expect(updated).toHaveBeenLastCalledWith(CORNER);
+    goban.destroy();
+});
+
+test("labels follow the label position and the bounds", () => {
+    const board_div = document.createElement("div");
+    document.body.appendChild(board_div);
+    const goban = new SVGRenderer({
+        board_div,
+        width: 19,
+        height: 19,
+        square_size: "auto",
+        display_width: DISPLAY_WIDTH,
+        bounds: CORNER,
+    });
+    const labels = () => [
+        goban.draw_top_labels,
+        goban.draw_left_labels,
+        goban.draw_right_labels,
+        goban.draw_bottom_labels,
+    ];
+    expect(labels()).toEqual([true, true, false, false]);
+
+    goban.setLabelPosition("bottom-right");
+    expect(labels()).toEqual([false, false, false, false]);
+
+    goban.setBounds(WHOLE);
+    expect(labels()).toEqual([false, false, true, true]);
+
+    goban.setLabelPosition("all");
+    goban.setBounds(CORNER);
+    expect(labels()).toEqual([true, true, false, false]);
+    goban.destroy();
+});

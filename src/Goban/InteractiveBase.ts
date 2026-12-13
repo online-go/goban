@@ -139,10 +139,10 @@ export abstract class GobanInteractive extends GobanBase {
     public conditional_tree: ConditionalMoveTree = new ConditionalMoveTree(null);
     public double_click_submit: boolean;
     public variation_stone_opacity: number;
-    public draw_bottom_labels: boolean;
-    public draw_left_labels: boolean;
-    public draw_right_labels: boolean;
-    public draw_top_labels: boolean;
+    public draw_bottom_labels!: boolean;
+    public draw_left_labels!: boolean;
+    public draw_right_labels!: boolean;
+    public draw_top_labels!: boolean;
     public height: number;
     public last_clock?: AdHocClock;
     public last_emitted_clock?: JGOFClockWithTransmitting;
@@ -456,27 +456,10 @@ export abstract class GobanInteractive extends GobanBase {
             }
         };
 
-        this.draw_top_labels = "draw_top_labels" in config ? !!config.draw_top_labels : true;
-        this.draw_left_labels = "draw_left_labels" in config ? !!config.draw_left_labels : true;
-        this.draw_right_labels = "draw_right_labels" in config ? !!config.draw_right_labels : true;
-        this.draw_bottom_labels =
-            "draw_bottom_labels" in config ? !!config.draw_bottom_labels : true;
+        this.applyLabelConfig();
         //this.show_move_numbers = this.getShowMoveNumbers();
         this.show_variation_move_numbers = this.getShowVariationMoveNumbers();
         this.stone_font_scale = this.getStoneFontScale();
-
-        if (this.bounds.left > 0) {
-            this.draw_left_labels = false;
-        }
-        if (this.bounds.top > 0) {
-            this.draw_top_labels = false;
-        }
-        if (this.bounds.right < this.width - 1) {
-            this.draw_right_labels = false;
-        }
-        if (this.bounds.bottom < this.height - 1) {
-            this.draw_bottom_labels = false;
-        }
 
         if (typeof config.square_size === "function") {
             this.square_size = config.square_size(this) as number;
@@ -741,10 +724,20 @@ export abstract class GobanInteractive extends GobanBase {
             this.bounded_height = this.height;
         }
 
-        this.draw_left_labels = !!this.config.draw_left_labels;
-        this.draw_right_labels = !!this.config.draw_right_labels;
-        this.draw_top_labels = !!this.config.draw_top_labels;
-        this.draw_bottom_labels = !!this.config.draw_bottom_labels;
+        this.applyLabelConfig();
+    }
+
+    /**
+     * Sets the labels drawn from the config, where a side not named has labels.
+     * A side has no labels when the bounds do not reach that edge of the board.
+     */
+    protected applyLabelConfig(): void {
+        const config = this.config;
+        this.draw_top_labels = "draw_top_labels" in config ? !!config.draw_top_labels : true;
+        this.draw_left_labels = "draw_left_labels" in config ? !!config.draw_left_labels : true;
+        this.draw_right_labels = "draw_right_labels" in config ? !!config.draw_right_labels : true;
+        this.draw_bottom_labels =
+            "draw_bottom_labels" in config ? !!config.draw_bottom_labels : true;
 
         if (this.bounds.left > 0) {
             this.draw_left_labels = false;

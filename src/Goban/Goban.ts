@@ -16,7 +16,7 @@
 
 import { MARK_TYPES } from "./InteractiveBase";
 import { OGSConnectivity } from "./OGSConnectivity";
-import { GobanConfig } from "../GobanBase";
+import { GobanBounds, GobanConfig } from "../GobanBase";
 import { callbacks } from "./callbacks";
 import { makeMatrix, StoneStringBuilder } from "../engine";
 import { getRelativeEventPosition } from "./canvas_utils";
@@ -303,6 +303,28 @@ export abstract class Goban extends OGSConnectivity {
             this.setSquareSizeBasedOnDisplayWidth(this.display_width);
         }
         this.emit("evaluation-bar.updated", enabled);
+    }
+
+    /**
+     * Shows only the `bounds` area of the board. When the board is sized from a
+     * display width, it is sized again so that the new area fits that width.
+     */
+    public override setBounds(bounds: GobanBounds): void {
+        const { top, left, bottom, right } = this.bounds;
+        super.setBounds(bounds);
+        if (
+            this.bounds.top === top &&
+            this.bounds.left === left &&
+            this.bounds.bottom === bottom &&
+            this.bounds.right === right
+        ) {
+            return;
+        }
+        if (this.display_width && this.original_square_size === "auto") {
+            this.setSquareSizeBasedOnDisplayWidth(this.display_width, true);
+        }
+        this.redraw(true);
+        this.emit("bounds.updated", this.bounds);
     }
 
     private createEvaluationBar(): void {
@@ -696,11 +718,14 @@ export abstract class Goban extends OGSConnectivity {
         return Math.floor(display_width / n_squares);
     }
 
+    /** Draws labels on the sides `label_position` names, where the bounds reach that edge. */
     public setLabelPosition(label_position: LabelPosition) {
-        this.draw_top_labels = label_position === "all" || label_position.indexOf("top") >= 0;
-        this.draw_left_labels = label_position === "all" || label_position.indexOf("left") >= 0;
-        this.draw_right_labels = label_position === "all" || label_position.indexOf("right") >= 0;
-        this.draw_bottom_labels = label_position === "all" || label_position.indexOf("bottom") >= 0;
+        const shown = (side: string) => label_position === "all" || label_position.includes(side);
+        this.config.draw_top_labels = shown("top");
+        this.config.draw_left_labels = shown("left");
+        this.config.draw_right_labels = shown("right");
+        this.config.draw_bottom_labels = shown("bottom");
+        this.applyLabelConfig();
         this.setSquareSizeBasedOnDisplayWidth(Number(this.display_width));
         this.redraw(true);
     }

@@ -201,6 +201,8 @@ export interface GobanEvents extends StateUpdateEvents {
     "engine.updated": (engine: GobanEngine) => void;
     /** The evaluation bar was shown or hidden, and the board sized for it */
     "evaluation-bar.updated": (shown: boolean) => void;
+    /** The area of the board shown changed, and the board was sized for it */
+    "bounds.updated": (bounds: GobanBounds) => void;
     "load": (config: GobanConfig) => void;
     "show-message": (message: {
         formatted: string;
