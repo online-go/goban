@@ -286,6 +286,11 @@ export abstract class GobanInteractive extends GobanBase {
      *  schedules it); renderers hide the hover stone and tapAtImpl refuses
      *  input meanwhile. */
     protected autoplaying_puzzle_move: boolean = false;
+
+    /** True while a puzzle's automatic reply to the player's move waits to be played. */
+    public get waiting_for_puzzle_reply(): boolean {
+        return this.autoplaying_puzzle_move;
+    }
     protected stone_removal_auto_scoring_done?: boolean = false;
     protected bounded_height: number;
     protected bounded_width: number;
