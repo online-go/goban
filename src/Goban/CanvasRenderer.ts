@@ -3020,6 +3020,11 @@ export class GobanCanvas extends Goban implements GobanCanvasInterface {
     /* Draws the group highlights, each style on its own canvas. A canvas is
      * redrawn only when what it shows changes. */
     private drawGroupHighlights(): void {
+        if (this.group_highlights.length === 0) {
+            this.detachGroupHighlightLayer("outline");
+            this.detachGroupHighlightLayer("fill");
+            return;
+        }
         const drawing = this.computeGroupHighlightDrawing(
             this.theme_board.getGroupHighlightColors(),
         );

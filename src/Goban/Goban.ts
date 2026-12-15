@@ -718,13 +718,18 @@ export abstract class Goban extends OGSConnectivity {
         return Math.floor(display_width / n_squares);
     }
 
-    /** Draws labels on the sides `label_position` names, where the bounds reach that edge. */
+    /**
+     * Draws labels on the sides `label_position` names, where the bounds reach that edge.
+     * The choice is kept for later `setBounds` calls; the config is not changed.
+     */
     public setLabelPosition(label_position: LabelPosition) {
         const shown = (side: string) => label_position === "all" || label_position.includes(side);
-        this.config.draw_top_labels = shown("top");
-        this.config.draw_left_labels = shown("left");
-        this.config.draw_right_labels = shown("right");
-        this.config.draw_bottom_labels = shown("bottom");
+        this.label_sides = {
+            top: shown("top"),
+            left: shown("left"),
+            right: shown("right"),
+            bottom: shown("bottom"),
+        };
         this.applyLabelConfig();
         this.setSquareSizeBasedOnDisplayWidth(Number(this.display_width));
         this.redraw(true);

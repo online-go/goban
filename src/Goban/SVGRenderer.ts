@@ -3884,6 +3884,13 @@ export class SVGRenderer extends Goban implements GobanSVGInterface {
         if (!this.grid_layer) {
             return;
         }
+        if (this.group_highlights.length === 0) {
+            for (const style of ["outline", "fill"] as const) {
+                this.group_highlight_layers[style]?.layer.remove();
+                delete this.group_highlight_layers[style];
+            }
+            return;
+        }
         const drawing = this.computeGroupHighlightDrawing(
             this.theme_board.getGroupHighlightColors(),
         );

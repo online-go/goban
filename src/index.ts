@@ -30,6 +30,7 @@ export * from "./Goban/NativeThemeAssets";
 export * from "./Goban/MoveTreeCanvas";
 export type {
     GroupHighlight,
+    GroupHighlightColors,
     GroupHighlightKind,
     GroupHighlightStyle,
 } from "./Goban/group_highlights";

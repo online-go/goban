@@ -537,7 +537,7 @@ describe("theme highlight colors", () => {
     });
 
     test("dark boards use the dark colors", () => {
-        for (const name of ["Night Play", "HNG Night"]) {
+        for (const name of ["Night Play", "HNG Night", "Granite"]) {
             const theme = new THEMES["board"][name]();
             expect(theme.getGroupHighlightColors()).toEqual(DARK_BOARD_GROUP_HIGHLIGHT_COLORS);
         }

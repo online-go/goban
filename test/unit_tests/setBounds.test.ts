@@ -73,3 +73,24 @@ test("labels follow the label position and the bounds", () => {
     expect(labels()).toEqual([true, true, false, false]);
     goban.destroy();
 });
+
+test("the label position does not write into the config the host passed", () => {
+    const board_div = document.createElement("div");
+    document.body.appendChild(board_div);
+    const config = {
+        board_div,
+        width: 19,
+        height: 19,
+        square_size: "auto" as const,
+        display_width: DISPLAY_WIDTH,
+        bounds: WHOLE,
+    };
+    const goban = new SVGRenderer(config);
+
+    goban.setLabelPosition("bottom-right");
+
+    expect("draw_top_labels" in config).toBe(false);
+    expect(goban.draw_top_labels).toBe(false);
+    expect(goban.draw_bottom_labels).toBe(true);
+    goban.destroy();
+});

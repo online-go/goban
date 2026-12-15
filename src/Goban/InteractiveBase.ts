@@ -311,6 +311,8 @@ export abstract class GobanInteractive extends GobanBase {
     protected heatmap?: NumberMatrix;
     protected colored_circles?: Array<Array<ColoredCircle | undefined>>;
     protected group_highlights: GroupHighlight[] = [];
+    /** The label sides `setLabelPosition` chose; unset until it is called. */
+    protected label_sides?: { top: boolean; left: boolean; right: boolean; bottom: boolean };
     protected game_type: string;
     protected getPuzzlePlacementSetting?: () => PuzzlePlacementSetting;
     protected highlight_movetree_moves: boolean;
@@ -719,7 +721,9 @@ export abstract class GobanInteractive extends GobanBase {
     }
 
     public setBounds(bounds: GobanBounds): void {
-        this.bounds = bounds || { top: 0, left: 0, bottom: this.height - 1, right: this.width - 1 };
+        this.bounds = bounds
+            ? { ...bounds }
+            : { top: 0, left: 0, bottom: this.height - 1, right: this.width - 1 };
 
         if (this.bounds) {
             this.bounded_width = this.bounds.right - this.bounds.left + 1;
@@ -733,16 +737,33 @@ export abstract class GobanInteractive extends GobanBase {
     }
 
     /**
-     * Sets the labels drawn from the config, where a side not named has labels.
-     * A side has no labels when the bounds do not reach that edge of the board.
+     * Sets the labels drawn from the sides `setLabelPosition` chose, else from the config,
+     * where a side not named has labels. A side has no labels when the bounds do not reach
+     * that edge of the board.
      */
     protected applyLabelConfig(): void {
         const config = this.config;
-        this.draw_top_labels = "draw_top_labels" in config ? !!config.draw_top_labels : true;
-        this.draw_left_labels = "draw_left_labels" in config ? !!config.draw_left_labels : true;
-        this.draw_right_labels = "draw_right_labels" in config ? !!config.draw_right_labels : true;
-        this.draw_bottom_labels =
-            "draw_bottom_labels" in config ? !!config.draw_bottom_labels : true;
+        const sides = this.label_sides;
+        this.draw_top_labels = sides
+            ? sides.top
+            : "draw_top_labels" in config
+              ? !!config.draw_top_labels
+              : true;
+        this.draw_left_labels = sides
+            ? sides.left
+            : "draw_left_labels" in config
+              ? !!config.draw_left_labels
+              : true;
+        this.draw_right_labels = sides
+            ? sides.right
+            : "draw_right_labels" in config
+              ? !!config.draw_right_labels
+              : true;
+        this.draw_bottom_labels = sides
+            ? sides.bottom
+            : "draw_bottom_labels" in config
+              ? !!config.draw_bottom_labels
+              : true;
 
         if (this.bounds.left > 0) {
             this.draw_left_labels = false;
@@ -903,7 +924,7 @@ export abstract class GobanInteractive extends GobanBase {
         if (this.config.marks && this.engine) {
             this.setMarks(this.config.marks);
         }
-        this.group_highlights = config.group_highlights ?? [];
+        this.group_highlights = [...(config.group_highlights ?? [])];
         this.conditional_path = "";
         this.currently_my_cmove = false;
         this.setConditionalTree();
@@ -1908,6 +1929,7 @@ export abstract class GobanInteractive extends GobanBase {
                                              * example to retry from an earlier position: the reply no
                                              * longer applies there. */
                                             if (this.engine.cur_move !== scheduled_from) {
+                                                this.emit("update");
                                                 return;
                                             }
                                             puzzle_place(next.x, next.y);
