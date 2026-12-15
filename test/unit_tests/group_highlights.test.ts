@@ -473,8 +473,6 @@ describe("groupHighlightDrawing", () => {
         const fill = draw([{ stones: "aa", style: "fill" }]);
         expect(fill.outlines[0].style).toBe("fill");
         expect(fill.outlines[0].color).toBe(LIGHT_BOARD_GROUP_HIGHLIGHT_COLORS.target);
-        expect(fill.fill_opacity).toBeGreaterThan(0);
-        expect(fill.fill_opacity).toBeLessThan(1);
         /* The fill outset is 0.1 of a square; the drawing edge and a
          * neighboring set still take the inset, as the outline does. */
         expect(corners(fill)).toEqual([

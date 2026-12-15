@@ -40,7 +40,10 @@ export type GroupHighlightKind = "target" | "rival";
  */
 export type GroupHighlightStyle = "outline" | "fill";
 
-/** One set of points to outline. */
+/** Every style, in the order the renderers handle them. */
+export const GROUP_HIGHLIGHT_STYLES: readonly GroupHighlightStyle[] = ["outline", "fill"];
+
+/** One set of points to highlight. */
 export interface GroupHighlight {
     /** The points, as intersections or as a packed move string such as `"aabbcc"`. */
     stones: JGOFIntersection[] | string;
@@ -103,6 +106,20 @@ export interface OutlineCorner {
 
 /** A closed rounded outline, one entry per corner. */
 export type OutlineLoop = OutlineCorner[];
+
+/** Where the cell grid is on screen, in pixels. */
+export interface GridPlacement {
+    /** The pixel position of grid corner `[0, 0]`. */
+    origin: PixelPoint;
+    /** The size of one cell. */
+    square_size: number;
+    /**
+     * The size of the drawing, in pixels, from `[0, 0]`. The line is moved
+     * out only into cells that are wholly inside it. The default is the
+     * board's cells.
+     */
+    area?: PixelPoint;
+}
 
 /** Where the cell grid is on screen and how the outline sits in it, in pixels. */
 export interface OutlineLayout extends GridPlacement {
@@ -186,8 +203,6 @@ export interface GroupHighlightDrawing {
     outlines: GroupHighlightOutline[];
     /** The width of an outline. */
     line_width: number;
-    /** The opacity of a fill. */
-    fill_opacity: number;
     key: string;
 }
 
@@ -197,20 +212,6 @@ export interface GroupHighlightDrawing {
  * orange over dark boards turns brown.
  */
 export const GROUP_HIGHLIGHT_FILL_OPACITY = 0.6;
-
-/** Where the cell grid is on screen, in pixels. */
-export interface GridPlacement {
-    /** The pixel position of grid corner `[0, 0]`. */
-    origin: PixelPoint;
-    /** The size of one cell. */
-    square_size: number;
-    /**
-     * The size of the drawing, in pixels, from `[0, 0]`. The line is moved
-     * out only into cells that are wholly inside it. The default is the
-     * board's cells.
-     */
-    area?: PixelPoint;
-}
 
 /**
  * `highlights` as outlines in pixels, for the stones on `board`. `start` is
@@ -274,10 +275,8 @@ export function groupHighlightDrawing(
     return {
         outlines,
         line_width,
-        fill_opacity: GROUP_HIGHLIGHT_FILL_OPACITY,
         key: [
             line_width,
-            GROUP_HIGHLIGHT_FILL_OPACITY,
             ...outlines.map(
                 ({ style, color, loops }) => `${style}:${color}:${outlineSvgPath(loops)}`,
             ),
@@ -313,7 +312,7 @@ function sameDirection(a: GridCorner, b: GridCorner): boolean {
  * corner, and loops come in the order of those corners.
  */
 export function boundaryLoops(points: readonly JGOFIntersection[]): GridCorner[][] {
-    const cells = new Set(points.map((p) => `${p.x},${p.y}`));
+    const cells = new Map(points.map((p) => [`${p.x},${p.y}`, p]));
     const has = (x: number, y: number) => cells.has(`${x},${y}`);
 
     /* The boundary edges, each directed with the set on its right, keyed by
@@ -329,7 +328,7 @@ export function boundaryLoops(points: readonly JGOFIntersection[]): GridCorner[]
         }
         entry.tos.push(to);
     };
-    for (const { x, y } of points) {
+    for (const { x, y } of cells.values()) {
         if (!has(x, y - 1)) {
             addEdge([x, y], [x + 1, y]);
         }
@@ -343,12 +342,6 @@ export function boundaryLoops(points: readonly JGOFIntersection[]): GridCorner[]
             addEdge([x, y + 1], [x, y]);
         }
     }
-    /* A duplicate point would add its edges twice; one copy is enough. */
-    for (const entry of edges.values()) {
-        const unique = new Map(entry.tos.map((to) => [cornerKey(to), to]));
-        entry.tos = [...unique.values()];
-    }
-
     const starts = [...edges.values()]
         .map((e) => e.from)
         .sort((a, b) => a[1] - b[1] || a[0] - b[0]);
@@ -393,10 +386,10 @@ function takeEdge(
     let pick = 0;
     if (heading && tos.length > 1) {
         const right: GridCorner = [-heading[1], heading[0]];
-        const found = tos.findIndex((to) => {
-            return sameDirection(direction(at, to), right);
-        });
-        pick = Math.max(0, found);
+        pick = Math.max(
+            0,
+            tos.findIndex((to) => sameDirection(direction(at, to), right)),
+        );
     }
     return tos.splice(pick, 1)[0];
 }

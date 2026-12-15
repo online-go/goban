@@ -22,11 +22,7 @@ import { makeMatrix, StoneStringBuilder } from "../engine";
 import { getRelativeEventPosition } from "./canvas_utils";
 import { THEMES, THEMES_SORTED } from "./themes";
 import type { GobanTheme, GobanThemeBackgroundCSS } from "./themes/GobanTheme";
-import {
-    GroupHighlightColors,
-    GroupHighlightDrawing,
-    groupHighlightDrawing,
-} from "./group_highlights";
+import { GroupHighlightDrawing, groupHighlightDrawing } from "./group_highlights";
 
 export const GOBAN_FONT = "Verdana,Arial,sans-serif";
 export type ShadowTheme = "none" | "low" | "mid" | "high" | "custom" | "default" | "anime";
@@ -803,10 +799,15 @@ export abstract class Goban extends OGSConnectivity {
 
     /**
      * The group highlights as outlines in pixels, for the board as it is
-     * drawn now: square size, coordinate labels, bounds and stones.
-     * `colors` are the colors of the board theme.
+     * drawn now: square size, coordinate labels, bounds, stones and board
+     * theme. Undefined when no highlights are set.
      */
-    protected computeGroupHighlightDrawing(colors: GroupHighlightColors): GroupHighlightDrawing {
+    protected computeGroupHighlightDrawing(
+        theme_board: Pick<GobanTheme, "getGroupHighlightColors">,
+    ): GroupHighlightDrawing | undefined {
+        if (this.group_highlights.length === 0) {
+            return undefined;
+        }
         const ss = this.square_size;
         let ox = this.draw_left_labels ? ss : 0;
         let oy = this.draw_top_labels ? ss : 0;
@@ -822,13 +823,13 @@ export abstract class Goban extends OGSConnectivity {
         return groupHighlightDrawing(
             this.group_highlights,
             this.engine,
-            this.engine?.move_tree?.state?.board,
+            this.engine.move_tree.state.board,
             {
                 origin: [ox + corner, oy + corner],
                 square_size: ss,
                 area: [metrics.width, metrics.height],
             },
-            colors,
+            theme_board.getGroupHighlightColors(),
         );
     }
 

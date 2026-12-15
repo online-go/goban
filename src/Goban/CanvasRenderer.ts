@@ -44,7 +44,12 @@ import {
     ResolvedBoardBackground,
 } from "./Goban";
 import { AI_QUALITY_BADGES, AI_QUALITY_BADGE } from "./InteractiveBase";
-import { GroupHighlightStyle, traceOutline } from "./group_highlights";
+import {
+    GROUP_HIGHLIGHT_FILL_OPACITY,
+    GROUP_HIGHLIGHT_STYLES,
+    GroupHighlightStyle,
+    traceOutline,
+} from "./group_highlights";
 
 const __theme_cache: {
     [bw: string]: { [name: string]: { [size: string]: any } };
@@ -258,8 +263,9 @@ export class GobanCanvas extends Goban implements GobanCanvasInterface {
         this.detachPenCanvas();
         this.detachShadowLayer();
         this.detachCrosshairLayer();
-        this.detachGroupHighlightLayer("outline");
-        this.detachGroupHighlightLayer("fill");
+        for (const style of GROUP_HIGHLIGHT_STYLES) {
+            this.detachGroupHighlightLayer(style);
+        }
 
         if (this.message_timeout) {
             clearTimeout(this.message_timeout);
@@ -2744,8 +2750,9 @@ export class GobanCanvas extends Goban implements GobanCanvasInterface {
                     }
                 }
 
-                this.resizeGroupHighlightLayer("outline");
-                this.resizeGroupHighlightLayer("fill");
+                for (const style of GROUP_HIGHLIGHT_STYLES) {
+                    this.resizeGroupHighlightLayer(style);
+                }
 
                 if (this.grid_layer) {
                     resizeDeviceScaledCanvas(this.grid_layer, metrics.width, metrics.height);
@@ -2971,9 +2978,6 @@ export class GobanCanvas extends Goban implements GobanCanvasInterface {
             return;
         }
         const canvas = createDeviceScaledCanvas(this.metrics.width, this.metrics.height);
-        if (!canvas) {
-            return;
-        }
         const fill = style === "fill";
         canvas.setAttribute("id", fill ? "group-highlight-fill-canvas" : "group-highlight-canvas");
         canvas.className = fill ? "GroupHighlightFillLayer" : "GroupHighlightLayer";
@@ -2985,8 +2989,7 @@ export class GobanCanvas extends Goban implements GobanCanvasInterface {
         try {
             this.parent.insertBefore(canvas, before);
         } catch (e) {
-            // Mirrors attachCrosshairLayer's fallback. Appended last, the layer
-            // still sits in its place through its --z-goban-* variable.
+            /* Same fallback as attachCrosshairLayer. */
             console.warn("Error inserting group highlight layer", e);
             try {
                 this.parent.appendChild(canvas);
@@ -3008,7 +3011,6 @@ export class GobanCanvas extends Goban implements GobanCanvasInterface {
         }
         resizeDeviceScaledCanvas(layer.canvas, this.metrics.width, this.metrics.height);
         delete layer.key;
-        // An optional overlay, like the crosshair: without a context, skip drawing rather than throw.
         layer.ctx = layer.canvas.getContext("2d", { willReadFrequently: true }) ?? undefined;
     }
 
@@ -3020,17 +3022,10 @@ export class GobanCanvas extends Goban implements GobanCanvasInterface {
     /* Draws the group highlights, each style on its own canvas. A canvas is
      * redrawn only when what it shows changes. */
     private drawGroupHighlights(): void {
-        if (this.group_highlights.length === 0) {
-            this.detachGroupHighlightLayer("outline");
-            this.detachGroupHighlightLayer("fill");
-            return;
-        }
-        const drawing = this.computeGroupHighlightDrawing(
-            this.theme_board.getGroupHighlightColors(),
-        );
-        for (const style of ["outline", "fill"] as const) {
-            const shapes = drawing.outlines.filter((o) => o.style === style);
-            if (shapes.length === 0) {
+        const drawing = this.computeGroupHighlightDrawing(this.theme_board);
+        for (const style of GROUP_HIGHLIGHT_STYLES) {
+            const shapes = drawing?.outlines.filter((o) => o.style === style) ?? [];
+            if (!drawing || shapes.length === 0) {
                 this.detachGroupHighlightLayer(style);
                 continue;
             }
@@ -3045,7 +3040,7 @@ export class GobanCanvas extends Goban implements GobanCanvasInterface {
             ctx.clearRect(0, 0, this.metrics.width, this.metrics.height);
             ctx.save();
             ctx.lineWidth = drawing.line_width;
-            ctx.globalAlpha = style === "fill" ? drawing.fill_opacity : 1;
+            ctx.globalAlpha = style === "fill" ? GROUP_HIGHLIGHT_FILL_OPACITY : 1;
             for (const shape of shapes) {
                 ctx.beginPath();
                 traceOutline(ctx, shape.loops);
@@ -3060,6 +3055,7 @@ export class GobanCanvas extends Goban implements GobanCanvasInterface {
             ctx.restore();
         }
     }
+
     public showMessage(
         message_id_or_error: MessageID,
         parameters?: { [key: string]: any },

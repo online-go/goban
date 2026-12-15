@@ -742,28 +742,17 @@ export abstract class GobanInteractive extends GobanBase {
      * that edge of the board.
      */
     protected applyLabelConfig(): void {
-        const config = this.config;
-        const sides = this.label_sides;
-        this.draw_top_labels = sides
-            ? sides.top
-            : "draw_top_labels" in config
-              ? !!config.draw_top_labels
-              : true;
-        this.draw_left_labels = sides
-            ? sides.left
-            : "draw_left_labels" in config
-              ? !!config.draw_left_labels
-              : true;
-        this.draw_right_labels = sides
-            ? sides.right
-            : "draw_right_labels" in config
-              ? !!config.draw_right_labels
-              : true;
-        this.draw_bottom_labels = sides
-            ? sides.bottom
-            : "draw_bottom_labels" in config
-              ? !!config.draw_bottom_labels
-              : true;
+        const shown = (side: "top" | "left" | "right" | "bottom"): boolean => {
+            if (this.label_sides) {
+                return this.label_sides[side];
+            }
+            const key = `draw_${side}_labels` as const;
+            return key in this.config ? !!this.config[key] : true;
+        };
+        this.draw_top_labels = shown("top");
+        this.draw_left_labels = shown("left");
+        this.draw_right_labels = shown("right");
+        this.draw_bottom_labels = shown("bottom");
 
         if (this.bounds.left > 0) {
             this.draw_left_labels = false;
@@ -1558,11 +1547,11 @@ export abstract class GobanInteractive extends GobanBase {
     }
 
     /**
-     * Outlines groups of points: one smooth outline around each contiguous
-     * (4-connected) set of the points given, drawn over the board. Unlike
-     * marks, highlights belong to the board, not to a move, so they stay
-     * while the player moves through the game tree. With `expand: "chain"`
-     * they also follow the stones on the board shown.
+     * Highlights groups of points: one smooth outline or fill around each
+     * contiguous (4-connected) set of the points given. Unlike marks,
+     * highlights belong to the board, not to a move, so they stay while the
+     * player moves through the game tree. With `expand: "chain"` they also
+     * follow the stones on the board shown.
      *
      * Each call replaces all highlights. Pass an empty list or nothing to
      * clear them.
@@ -1925,9 +1914,7 @@ export abstract class GobanInteractive extends GobanBase {
                                         const scheduled_from = this.engine.cur_move;
                                         setTimeout(() => {
                                             this.autoplaying_puzzle_move = false;
-                                            /* The board moved elsewhere while the reply waited, for
-                                             * example to retry from an earlier position: the reply no
-                                             * longer applies there. */
+                                            /* The reply applies only where it was scheduled. */
                                             if (this.engine.cur_move !== scheduled_from) {
                                                 this.emit("update");
                                                 return;

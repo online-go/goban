@@ -548,7 +548,7 @@ export class GobanTheme {
         return "#000000";
     }
 
-    /** Returns the default colors of the group highlight outlines, by kind */
+    /** Returns the default group highlight colors on this board, by kind */
     public getGroupHighlightColors(): GroupHighlightColors {
         return LIGHT_BOARD_GROUP_HIGHLIGHT_COLORS;
     }

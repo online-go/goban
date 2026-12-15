@@ -40,7 +40,12 @@ import {
 } from "./Goban";
 import { ColoredCircle, AI_QUALITY_BADGES, AI_QUALITY_BADGE } from "./InteractiveBase";
 import { AIQualityMark } from "../engine/MoveTree";
-import { GroupHighlightStyle, outlineSvgPath } from "./group_highlights";
+import {
+    GROUP_HIGHLIGHT_FILL_OPACITY,
+    GROUP_HIGHLIGHT_STYLES,
+    GroupHighlightStyle,
+    outlineSvgPath,
+} from "./group_highlights";
 
 //import { GobanCanvasConfig, GobanCanvasInterface } from "./GobanCanvas";
 
@@ -3884,19 +3889,10 @@ export class SVGRenderer extends Goban implements GobanSVGInterface {
         if (!this.grid_layer) {
             return;
         }
-        if (this.group_highlights.length === 0) {
-            for (const style of ["outline", "fill"] as const) {
-                this.group_highlight_layers[style]?.layer.remove();
-                delete this.group_highlight_layers[style];
-            }
-            return;
-        }
-        const drawing = this.computeGroupHighlightDrawing(
-            this.theme_board.getGroupHighlightColors(),
-        );
-        for (const style of ["outline", "fill"] as const) {
-            const shapes = drawing.outlines.filter((o) => o.style === style);
-            if (shapes.length === 0) {
+        const drawing = this.computeGroupHighlightDrawing(this.theme_board);
+        for (const style of GROUP_HIGHLIGHT_STYLES) {
+            const shapes = drawing?.outlines.filter((o) => o.style === style) ?? [];
+            if (!drawing || shapes.length === 0) {
                 this.group_highlight_layers[style]?.layer.remove();
                 delete this.group_highlight_layers[style];
                 continue;
@@ -3922,7 +3918,7 @@ export class SVGRenderer extends Goban implements GobanSVGInterface {
                 path.setAttribute("d", outlineSvgPath(shape.loops));
                 if (style === "fill") {
                     path.setAttribute("fill", shape.color);
-                    path.setAttribute("fill-opacity", drawing.fill_opacity.toString());
+                    path.setAttribute("fill-opacity", GROUP_HIGHLIGHT_FILL_OPACITY.toString());
                     path.setAttribute("fill-rule", "evenodd");
                 } else {
                     path.setAttribute("fill", "none");

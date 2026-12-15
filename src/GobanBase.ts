@@ -109,7 +109,7 @@ export interface GobanConfig extends GobanEngineConfig, PuzzleConfig {
     auth?: string;
     time_control?: JGOFTimeControl;
     marks?: { [mark: string]: string };
-    /** Outlines around groups of points; see `setGroupHighlights`. */
+    /** Highlights around groups of points; see `setGroupHighlights`. */
     group_highlights?: GroupHighlight[];
 
     //

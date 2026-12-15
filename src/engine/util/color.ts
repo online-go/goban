@@ -50,7 +50,10 @@ export function blendWithInverseColor(raw: string, alpha: number = 1): string {
     return `#${toHex(blend(r, invR))}${toHex(blend(g, invG))}${toHex(blend(b, invB))}`;
 }
 
-/** True for a 6-digit hex color dark enough that light marks read better on it. */
+/**
+ * True for a 6-digit hex color dark enough that light marks read better on it.
+ * Any other format counts as light.
+ */
 export function isDarkColor(color: string): boolean {
     const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(color.trim());
     if (!m) {
