@@ -381,11 +381,12 @@ export abstract class GobanInteractive extends GobanBase {
 
         this.width = config.width || 19;
         this.height = config.height || 19;
-        this.bounds = config.bounds || {
+        this.bounds = {
             top: 0,
             left: 0,
             bottom: this.height - 1,
             right: this.width - 1,
+            ...config.bounds,
         };
         this.bounded_width = this.bounds ? this.bounds.right - this.bounds.left + 1 : this.width;
         this.bounded_height = this.bounds ? this.bounds.bottom - this.bounds.top + 1 : this.height;
@@ -790,11 +791,12 @@ export abstract class GobanInteractive extends GobanBase {
 
         delete this.move_selected;
 
-        this.bounds = config.bounds || {
+        this.bounds = {
             top: 0,
             left: 0,
             bottom: this.height - 1,
             right: this.width - 1,
+            ...config.bounds,
         };
         if (this.bounds) {
             this.bounded_width = this.bounds.right - this.bounds.left + 1;

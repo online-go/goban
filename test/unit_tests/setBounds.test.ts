@@ -94,3 +94,44 @@ test("the label position does not write into the config the host passed", () => 
     expect(goban.draw_bottom_labels).toBe(true);
     goban.destroy();
 });
+
+test("bounds the host edits in place and passes again still resize, redraw and tell listeners", () => {
+    const board_div = document.createElement("div");
+    document.body.appendChild(board_div);
+    const bounds = { ...CORNER };
+    const config = {
+        board_div,
+        width: 19,
+        height: 19,
+        square_size: "auto" as const,
+        display_width: DISPLAY_WIDTH,
+        bounds,
+    };
+    const goban = new SVGRenderer(config);
+    const updated = jest.fn();
+    goban.on("bounds.updated", updated);
+    const redraw = jest.spyOn(goban, "redraw");
+
+    const zoomed_square_size = goban.square_size;
+    Object.assign(bounds, WHOLE);
+    goban.setBounds(bounds);
+    const whole_square_size = goban.square_size;
+    expect(whole_square_size).toBeLessThan(zoomed_square_size);
+    expect(redraw).toHaveBeenCalledWith(true);
+    expect(updated).toHaveBeenCalledTimes(1);
+    expect(updated).toHaveBeenLastCalledWith(WHOLE);
+
+    goban.setBounds({ ...CORNER });
+    const reloaded = { ...CORNER };
+    goban.load({ ...config, bounds: reloaded });
+    expect(goban.square_size).toBe(zoomed_square_size);
+    redraw.mockClear();
+    updated.mockClear();
+    Object.assign(reloaded, WHOLE);
+    goban.setBounds(reloaded);
+    expect(goban.square_size).toBe(whole_square_size);
+    expect(redraw).toHaveBeenCalledWith(true);
+    expect(updated).toHaveBeenCalledTimes(1);
+    expect(updated).toHaveBeenLastCalledWith(WHOLE);
+    goban.destroy();
+});
