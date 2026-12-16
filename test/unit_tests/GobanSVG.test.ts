@@ -1350,6 +1350,20 @@ describe("group highlights (SVG)", () => {
         goban.destroy();
     });
 
+    test("a preloaded game keeps the highlights of the config, and a later load() without them clears them", () => {
+        const goban = new SVGRenderer(highlightConfig({ group_highlights: [{ stones: "dd" }] }), {
+            width: 5,
+            height: 5,
+            initial_state: { black: "aabaab", white: "dd" },
+        } as any);
+        goban.redraw(true);
+        expect(paths(goban).length).toBe(1);
+
+        goban.load(highlightConfig());
+        expect(paths(goban).length).toBe(0);
+        goban.destroy();
+    });
+
     test("the outline moves with the square size and the bounds", () => {
         const goban = new SVGRenderer(highlightConfig({ group_highlights: [{ stones: "dd" }] }));
         goban.redraw(true);

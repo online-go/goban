@@ -503,7 +503,12 @@ export abstract class GobanInteractive extends GobanBase {
         this.__last_pt = this.xy2ij(-1, -1);
 
         if (this.preloaded_data) {
-            ret = this.load(this.preloaded_data);
+            const preloaded = this.preloaded_data;
+            ret = this.load(
+                "group_highlights" in preloaded || !this.config.group_highlights
+                    ? preloaded
+                    : { ...preloaded, group_highlights: this.config.group_highlights },
+            );
         } else {
             ret = this.load(this.config);
         }
