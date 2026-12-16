@@ -348,6 +348,21 @@ describe("groupHighlightPoints", () => {
         );
     });
 
+    test("points with coordinates that are not integers are dropped", () => {
+        const given = [
+            { x: 0.1, y: 0 },
+            { x: 0, y: 0.5 },
+            { x: NaN, y: 0 },
+            { x: 1, y: NaN },
+            { x: Infinity, y: 0 },
+            { x: 2, y: 1 },
+        ];
+        expect(groupHighlightPoints({ stones: given }, b)).toEqual(pts([2, 1]));
+        expect(
+            groupHighlightPoints({ stones: [...given, { x: 3, y: 0 }], expand: "chain" }, b),
+        ).toEqual(expect.arrayContaining(pts([3, 0], [3, 1], [3, 2], [2, 2])));
+    });
+
     test("chain grows each stone to its whole chain", () => {
         const got = groupHighlightPoints({ stones: "ab", expand: "chain" }, b);
         expect(got).toEqual([]);
@@ -457,6 +472,21 @@ describe("groupHighlightDrawing", () => {
             area: [120, 60],
         }).outlines[0].loops[0].map((c) => c.corner);
         expect(corners[0]).toEqual([18.75, 18.75]);
+    });
+
+    test("malformed points draw nothing, and the valid points of the same list still draw", () => {
+        const malformed = [
+            { x: 0.1, y: 0 },
+            { x: 1, y: 0.5 },
+            { x: NaN, y: 0 },
+            { x: 0, y: NaN },
+        ];
+        for (const expand of ["points", "chain"] as const) {
+            expect(draw([{ stones: malformed, expand }]).outlines).toEqual([]);
+            expect(draw([{ stones: [...malformed, { x: 0, y: 0 }], expand }]).key).toBe(
+                draw([{ stones: pts([0, 0]), expand }]).key,
+            );
+        }
     });
 
     test("no highlights draw nothing", () => {

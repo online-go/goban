@@ -146,9 +146,10 @@ export interface OutlineLayout extends GridPlacement {
 }
 
 /**
- * The points `highlight` covers on `board`, without duplicates and without
- * points off the board. `start`, the board of the starting position, sets
- * the color each point of a `"chain"` highlight must hold.
+ * The points `highlight` covers on `board`, without duplicates, without
+ * points off the board and without points whose coordinates are not
+ * integers. `start`, the board of the starting position, sets the color
+ * each point of a `"chain"` highlight must hold.
  */
 export function groupHighlightPoints(
     highlight: GroupHighlight,
@@ -170,7 +171,14 @@ export function groupHighlightPoints(
     };
 
     for (const pt of given) {
-        if (pt.x < 0 || pt.y < 0 || pt.x >= width || pt.y >= height) {
+        if (
+            !Number.isInteger(pt.x) ||
+            !Number.isInteger(pt.y) ||
+            pt.x < 0 ||
+            pt.y < 0 ||
+            pt.x >= width ||
+            pt.y >= height
+        ) {
             continue;
         }
         if (highlight.expand !== "chain") {
