@@ -1146,12 +1146,32 @@ export abstract class GobanInteractive extends GobanBase {
             }
 
             this.engine.showPrevious();
+            /* Against automatic replies, the solver's move goes back with the reply to it. */
+            const solver = this.puzzleSolverColor();
+            if (solver && this.engine.cur_move.parent && this.engine.cur_move.player === solver) {
+                this.engine.showPrevious();
+            }
         }
 
         if (!dont_update_display) {
             this.updateTitleAndStonePlacement();
             this.emit("update");
         }
+    }
+    /**
+     * The color the solver plays when solving a puzzle in puzzle mode against
+     * automatic replies; undefined otherwise.
+     */
+    private puzzleSolverColor(): JGOFNumericPlayerColor | undefined {
+        if (
+            this.mode !== "puzzle" ||
+            this.getPuzzlePlacementSetting?.().mode !== "play" ||
+            this.engine.puzzle_opponent_move_mode === "manual"
+        ) {
+            return undefined;
+        }
+        const initial_player = this.engine.config.initial_player;
+        return initial_player === "black" ? 1 : initial_player === "white" ? 2 : undefined;
     }
     public showNext(dont_update_display?: boolean): void {
         if (this.mode === "conditional") {

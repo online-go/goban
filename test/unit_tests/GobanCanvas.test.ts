@@ -674,6 +674,68 @@ describe("onTap", () => {
             jest.useRealTimers();
         }
     });
+    test("in a puzzle with automatic replies, showPrevious goes back a whole turn", () => {
+        jest.useFakeTimers();
+        try {
+            const puzzle = (opponent: "automatic" | "manual", mode: "puzzle" | "analyze") =>
+                new GobanCanvas(
+                    basic3x3Config({
+                        mode,
+                        initial_player: "black",
+                        puzzle_opponent_move_mode: opponent,
+                        getPuzzlePlacementSetting: () => ({ mode: "play" }),
+                        move_tree: {
+                            x: -1,
+                            y: -1,
+                            branches: [
+                                {
+                                    x: 0,
+                                    y: 0,
+                                    branches: [
+                                        { x: 1, y: 0, branches: [{ x: 2, y: 0, branches: [] }] },
+                                    ],
+                                },
+                            ],
+                        },
+                    }),
+                );
+            const goban = puzzle("automatic", "puzzle");
+            goban.enableStonePlacement();
+            const canvas = document.getElementById("board-canvas") as HTMLCanvasElement;
+            const root = goban.engine.move_tree;
+
+            simulateMouseClick(canvas, { x: 0, y: 0 });
+            jest.advanceTimersByTime(1000);
+            expect(goban.engine.board[0][1]).toBe(2);
+
+            goban.showPrevious();
+            expect(goban.engine.cur_move).toBe(root);
+            expect(goban.engine.player).toBe(1);
+
+            /* With the reply still waiting, only the solver's move is taken back. */
+            simulateMouseClick(canvas, { x: 0, y: 0 });
+            expect(goban.waiting_for_puzzle_reply).toBe(true);
+            goban.showPrevious();
+            jest.advanceTimersByTime(1000);
+            expect(goban.engine.cur_move).toBe(root);
+            goban.destroy();
+
+            /* Where the solver plays both sides, or outside puzzle mode, it is one move. */
+            for (const [opponent, mode] of [
+                ["manual", "puzzle"],
+                ["automatic", "analyze"],
+            ] as const) {
+                board_div.innerHTML = "";
+                const other = puzzle(opponent, mode);
+                other.engine.jumpTo(other.engine.move_tree.branches[0].branches[0]);
+                other.showPrevious();
+                expect(other.engine.cur_move).toBe(other.engine.move_tree.branches[0]);
+                other.destroy();
+            }
+        } finally {
+            jest.useRealTimers();
+        }
+    });
     test("waiting_for_puzzle_reply is true only while the puzzle reply waits", () => {
         jest.useFakeTimers();
         try {
