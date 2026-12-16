@@ -1162,6 +1162,51 @@ describe("group highlights (canvas layer)", () => {
         goban.destroy();
     });
 
+    test("with shadows and a baked grid, a fill sits above the grid and its background and below the shadows and stones", () => {
+        const themes: GobanSelectedThemes = {
+            ...selectedThemes("Custom", "https://cdn.example.test/grid-9.png"),
+            "stone-shadows": "default",
+        };
+        callbacks.getSelectedThemes = () => themes;
+        try {
+            const goban = new GobanCanvas(
+                highlightConfig({
+                    width: 9,
+                    height: 9,
+                    square_size: 40,
+                    group_highlights: [{ stones: "aabaab", style: "fill" }],
+                }),
+            );
+            const internals = goban as any;
+            const expectOrder = () => {
+                const order = Array.from(board_div.children);
+                const at = (node: Element | undefined) => {
+                    expect(node).toBeDefined();
+                    return order.indexOf(node!);
+                };
+                const fill = highlightLayer(goban, "fill")?.canvas;
+                expect(at(internals.grid_layer)).toBeLessThan(at(internals.grid_background_layer));
+                expect(at(internals.grid_background_layer)).toBeLessThan(at(fill));
+                expect(at(fill)).toBeLessThan(at(internals.shadow_layer));
+                expect(at(internals.shadow_layer)).toBeLessThan(at(internals.board));
+            };
+            goban.redraw(true);
+            expectOrder();
+
+            goban.setTheme(selectedThemes("Kaya"), false);
+            goban.setTheme(themes, false);
+            goban.redraw(true);
+            expectOrder();
+
+            goban.setGroupHighlights([]);
+            goban.setGroupHighlights([{ stones: "aabaab", style: "fill" }]);
+            expectOrder();
+            goban.destroy();
+        } finally {
+            delete callbacks.getSelectedThemes;
+        }
+    });
+
     test("setGroupHighlights redraws, and an empty list removes the canvas", () => {
         const goban = new GobanCanvas(highlightConfig());
         goban.redraw(true);

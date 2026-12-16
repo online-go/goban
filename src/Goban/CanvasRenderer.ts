@@ -345,10 +345,13 @@ export class GobanCanvas extends Goban implements GobanCanvasInterface {
             grid_background_layer.className = "GridBackgroundLayer";
         }
 
+        const fill = this.group_highlight_layers.fill?.canvas;
+        const above = fill?.parentNode === this.parent ? fill : this.lowestLayerOverBoard();
         try {
-            // Keep the grid canvas directly before the grid background, both beneath the board.
-            if (grid_background_layer.nextSibling !== this.board) {
-                this.parent.insertBefore(grid_background_layer, this.board);
+            // Keep the grid canvas directly before the grid background, both beneath the
+            // group highlight fill, the shadows and the stones.
+            if (grid_background_layer.nextSibling !== above) {
+                this.parent.insertBefore(grid_background_layer, above);
             }
             if (grid_layer.nextSibling !== grid_background_layer) {
                 this.parent.insertBefore(grid_layer, grid_background_layer);
@@ -374,6 +377,19 @@ export class GobanCanvas extends Goban implements GobanCanvasInterface {
         if (!had_grid_layer) {
             this.invalidateDrawState();
         }
+    }
+    /* The first in DOM order of the shadow, crosshair and stone canvases. */
+    private lowestLayerOverBoard(): HTMLElement {
+        let lowest: HTMLElement = this.board;
+        for (const layer of [this.shadow_layer, this.crosshair_layer]) {
+            if (
+                layer?.parentNode === this.parent &&
+                layer.compareDocumentPosition(lowest) & Node.DOCUMENT_POSITION_FOLLOWING
+            ) {
+                lowest = layer;
+            }
+        }
+        return lowest;
     }
     private attachShadowLayer(): void {
         if (!this.shadow_layer && this.parent) {
@@ -2983,9 +2999,7 @@ export class GobanCanvas extends Goban implements GobanCanvasInterface {
         canvas.className = fill ? "GroupHighlightFillLayer" : "GroupHighlightLayer";
         /* The z-index variables set the stacking. The DOM order matches it,
          * for hosts that do not define them. */
-        const before = fill
-            ? (this.shadow_layer ?? this.crosshair_layer ?? this.board)
-            : this.board.nextSibling;
+        const before = fill ? this.lowestLayerOverBoard() : this.board.nextSibling;
         try {
             this.parent.insertBefore(canvas, before);
         } catch (e) {
