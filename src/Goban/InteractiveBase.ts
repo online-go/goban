@@ -913,6 +913,7 @@ export abstract class GobanInteractive extends GobanBase {
         if (this.config.marks && this.engine) {
             this.setMarks(this.config.marks);
         }
+        const previous_group_highlights = this.group_highlights;
         this.group_highlights = [...(config.group_highlights ?? [])];
         this.conditional_path = "";
         this.currently_my_cmove = false;
@@ -936,6 +937,10 @@ export abstract class GobanInteractive extends GobanBase {
 
         if (!(old_engine && matricesAreEqual(old_engine.board, this.engine.board))) {
             this.redraw(true);
+        } else if (
+            JSON.stringify(previous_group_highlights) !== JSON.stringify(this.group_highlights)
+        ) {
+            this.redraw();
         }
 
         this.updatePlayerToMoveTitle();

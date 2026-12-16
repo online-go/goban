@@ -1145,6 +1145,23 @@ describe("group highlights (canvas layer)", () => {
         goban.destroy();
     });
 
+    test("load() of the same board draws the new highlights, and clears them when omitted", () => {
+        const empty = (extra?: CanvasRendererGobanConfig) =>
+            highlightConfig({ initial_state: { black: "", white: "" }, ...extra });
+        const goban = new GobanCanvas(empty({ group_highlights: [{ stones: "aa" }] }));
+        goban.redraw(true);
+        const ctx = highlightLayer(goban)!.ctx;
+        const stroke = jest.spyOn(ctx, "stroke");
+
+        goban.load(empty({ group_highlights: [{ stones: "dd" }] }));
+        expect(stroke).toHaveBeenCalledTimes(1);
+
+        goban.load(empty());
+        expect(highlightLayer(goban)).toBeUndefined();
+        expect(board_div.querySelector(".GroupHighlightLayer")).toBeNull();
+        goban.destroy();
+    });
+
     test("setGroupHighlights redraws, and an empty list removes the canvas", () => {
         const goban = new GobanCanvas(highlightConfig());
         goban.redraw(true);

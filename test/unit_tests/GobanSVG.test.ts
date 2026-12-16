@@ -1333,6 +1333,23 @@ describe("group highlights (SVG)", () => {
         goban.destroy();
     });
 
+    test("load() of the same board draws the new highlights, and clears them when omitted", () => {
+        const empty = (extra?: SVGRendererGobanConfig) =>
+            highlightConfig({ initial_state: { black: "", white: "" }, ...extra });
+        const goban = new SVGRenderer(empty({ group_highlights: [{ stones: "aa" }] }));
+        goban.redraw(true);
+        const a = paths(goban)[0].getAttribute("d");
+
+        goban.load(empty({ group_highlights: [{ stones: "dd" }] }));
+        expect(paths(goban).length).toBe(1);
+        expect(paths(goban)[0].getAttribute("d")).not.toBe(a);
+
+        goban.load(empty());
+        expect(paths(goban).length).toBe(0);
+        expect(highlightLayer(goban)).toBeUndefined();
+        goban.destroy();
+    });
+
     test("the outline moves with the square size and the bounds", () => {
         const goban = new SVGRenderer(highlightConfig({ group_highlights: [{ stones: "dd" }] }));
         goban.redraw(true);
