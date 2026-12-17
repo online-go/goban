@@ -16,12 +16,13 @@
 
 import { MARK_TYPES } from "./InteractiveBase";
 import { OGSConnectivity } from "./OGSConnectivity";
-import { GobanConfig } from "../GobanBase";
+import { GobanBounds, GobanConfig } from "../GobanBase";
 import { callbacks } from "./callbacks";
 import { makeMatrix, StoneStringBuilder } from "../engine";
 import { getRelativeEventPosition } from "./canvas_utils";
 import { THEMES, THEMES_SORTED } from "./themes";
 import type { GobanTheme, GobanThemeBackgroundCSS } from "./themes/GobanTheme";
+import { GroupHighlightDrawing, groupHighlightDrawing } from "./group_highlights";
 
 export const GOBAN_FONT = "Verdana,Arial,sans-serif";
 export type ShadowTheme = "none" | "low" | "mid" | "high" | "custom" | "default" | "anime";
@@ -298,6 +299,28 @@ export abstract class Goban extends OGSConnectivity {
             this.setSquareSizeBasedOnDisplayWidth(this.display_width);
         }
         this.emit("evaluation-bar.updated", enabled);
+    }
+
+    /**
+     * Shows only the `bounds` area of the board. When the board is sized from a
+     * display width, it is sized again so that the new area fits that width.
+     */
+    public override setBounds(bounds: GobanBounds): void {
+        const { top, left, bottom, right } = this.bounds;
+        super.setBounds(bounds);
+        if (
+            this.bounds.top === top &&
+            this.bounds.left === left &&
+            this.bounds.bottom === bottom &&
+            this.bounds.right === right
+        ) {
+            return;
+        }
+        if (this.display_width && this.original_square_size === "auto") {
+            this.setSquareSizeBasedOnDisplayWidth(this.display_width, true);
+        }
+        this.redraw(true);
+        this.emit("bounds.updated", this.bounds);
     }
 
     private createEvaluationBar(): void {
@@ -691,11 +714,19 @@ export abstract class Goban extends OGSConnectivity {
         return Math.floor(display_width / n_squares);
     }
 
+    /**
+     * Draws labels on the sides `label_position` names, where the bounds reach that edge.
+     * The choice is kept for later `setBounds` calls; the config is not changed.
+     */
     public setLabelPosition(label_position: LabelPosition) {
-        this.draw_top_labels = label_position === "all" || label_position.indexOf("top") >= 0;
-        this.draw_left_labels = label_position === "all" || label_position.indexOf("left") >= 0;
-        this.draw_right_labels = label_position === "all" || label_position.indexOf("right") >= 0;
-        this.draw_bottom_labels = label_position === "all" || label_position.indexOf("bottom") >= 0;
+        const shown = (side: string) => label_position === "all" || label_position.includes(side);
+        this.label_sides = {
+            top: shown("top"),
+            left: shown("left"),
+            right: shown("right"),
+            bottom: shown("bottom"),
+        };
+        this.applyLabelConfig();
         this.setSquareSizeBasedOnDisplayWidth(Number(this.display_width));
         this.redraw(true);
     }
@@ -764,6 +795,42 @@ export abstract class Goban extends OGSConnectivity {
         if (redraw) {
             this.redraw(true);
         }
+    }
+
+    /**
+     * The group highlights as outlines in pixels, for the board as it is
+     * drawn now: square size, coordinate labels, bounds, stones and board
+     * theme. Undefined when no highlights are set.
+     */
+    protected computeGroupHighlightDrawing(
+        theme_board: Pick<GobanTheme, "getGroupHighlightColors">,
+    ): GroupHighlightDrawing | undefined {
+        if (this.group_highlights.length === 0) {
+            return undefined;
+        }
+        const ss = this.square_size;
+        let ox = this.draw_left_labels ? ss : 0;
+        let oy = this.draw_top_labels ? ss : 0;
+        if (this.bounds.left > 0) {
+            ox = -ss * this.bounds.left;
+        }
+        if (this.bounds.top > 0) {
+            oy = -ss * this.bounds.top;
+        }
+        /* Grid corner [i, j] is half a square up and left of the center of stone (i, j). */
+        const metrics = this.computeMetrics();
+        const corner = metrics.mid - ss / 2;
+        return groupHighlightDrawing(
+            this.group_highlights,
+            this.engine,
+            this.engine.move_tree.state.board,
+            {
+                origin: [ox + corner, oy + corner],
+                square_size: ss,
+                area: [metrics.width, metrics.height],
+            },
+            theme_board.getGroupHighlightColors(),
+        );
     }
 
     public computeMetrics(): GobanMetrics {

@@ -40,6 +40,7 @@ import { JGOFIntersection, JGOFPlayerClock, JGOFNumericPlayerColor } from "../en
 import { AdHocClock, AdHocPauseControl } from "../engine/formats/AdHocFormat";
 import { StallingScoreEstimate } from "../engine/protocol";
 import { callbacks } from "./callbacks";
+import { GroupHighlight } from "./group_highlights";
 import {
     GobanBase,
     AnalysisTool,
@@ -138,10 +139,10 @@ export abstract class GobanInteractive extends GobanBase {
     public conditional_tree: ConditionalMoveTree = new ConditionalMoveTree(null);
     public double_click_submit: boolean;
     public variation_stone_opacity: number;
-    public draw_bottom_labels: boolean;
-    public draw_left_labels: boolean;
-    public draw_right_labels: boolean;
-    public draw_top_labels: boolean;
+    public draw_bottom_labels!: boolean;
+    public draw_left_labels!: boolean;
+    public draw_right_labels!: boolean;
+    public draw_top_labels!: boolean;
     public height: number;
     public last_clock?: AdHocClock;
     public last_emitted_clock?: JGOFClockWithTransmitting;
@@ -285,6 +286,11 @@ export abstract class GobanInteractive extends GobanBase {
      *  schedules it); renderers hide the hover stone and tapAtImpl refuses
      *  input meanwhile. */
     protected autoplaying_puzzle_move: boolean = false;
+
+    /** True while a puzzle's automatic reply to the player's move waits to be played. */
+    public get waiting_for_puzzle_reply(): boolean {
+        return this.autoplaying_puzzle_move;
+    }
     protected stone_removal_auto_scoring_done?: boolean = false;
     protected bounded_height: number;
     protected bounded_width: number;
@@ -304,6 +310,9 @@ export abstract class GobanInteractive extends GobanBase {
     protected errorHandler: (e: Error) => void;
     protected heatmap?: NumberMatrix;
     protected colored_circles?: Array<Array<ColoredCircle | undefined>>;
+    protected group_highlights: GroupHighlight[] = [];
+    /** The label sides `setLabelPosition` chose; unset until it is called. */
+    protected label_sides?: { top: boolean; left: boolean; right: boolean; bottom: boolean };
     protected game_type: string;
     protected getPuzzlePlacementSetting?: () => PuzzlePlacementSetting;
     protected highlight_movetree_moves: boolean;
@@ -372,11 +381,12 @@ export abstract class GobanInteractive extends GobanBase {
 
         this.width = config.width || 19;
         this.height = config.height || 19;
-        this.bounds = config.bounds || {
+        this.bounds = {
             top: 0,
             left: 0,
             bottom: this.height - 1,
             right: this.width - 1,
+            ...config.bounds,
         };
         this.bounded_width = this.bounds ? this.bounds.right - this.bounds.left + 1 : this.width;
         this.bounded_height = this.bounds ? this.bounds.bottom - this.bounds.top + 1 : this.height;
@@ -454,27 +464,10 @@ export abstract class GobanInteractive extends GobanBase {
             }
         };
 
-        this.draw_top_labels = "draw_top_labels" in config ? !!config.draw_top_labels : true;
-        this.draw_left_labels = "draw_left_labels" in config ? !!config.draw_left_labels : true;
-        this.draw_right_labels = "draw_right_labels" in config ? !!config.draw_right_labels : true;
-        this.draw_bottom_labels =
-            "draw_bottom_labels" in config ? !!config.draw_bottom_labels : true;
+        this.applyLabelConfig();
         //this.show_move_numbers = this.getShowMoveNumbers();
         this.show_variation_move_numbers = this.getShowVariationMoveNumbers();
         this.stone_font_scale = this.getStoneFontScale();
-
-        if (this.bounds.left > 0) {
-            this.draw_left_labels = false;
-        }
-        if (this.bounds.top > 0) {
-            this.draw_top_labels = false;
-        }
-        if (this.bounds.right < this.width - 1) {
-            this.draw_right_labels = false;
-        }
-        if (this.bounds.bottom < this.height - 1) {
-            this.draw_bottom_labels = false;
-        }
 
         if (typeof config.square_size === "function") {
             this.square_size = config.square_size(this) as number;
@@ -511,7 +504,12 @@ export abstract class GobanInteractive extends GobanBase {
         this.__last_pt = this.xy2ij(-1, -1);
 
         if (this.preloaded_data) {
-            ret = this.load(this.preloaded_data);
+            const preloaded = this.preloaded_data;
+            ret = this.load(
+                "group_highlights" in preloaded || !this.config.group_highlights
+                    ? preloaded
+                    : { ...preloaded, group_highlights: this.config.group_highlights },
+            );
         } else {
             ret = this.load(this.config);
         }
@@ -729,7 +727,9 @@ export abstract class GobanInteractive extends GobanBase {
     }
 
     public setBounds(bounds: GobanBounds): void {
-        this.bounds = bounds || { top: 0, left: 0, bottom: this.height - 1, right: this.width - 1 };
+        this.bounds = bounds
+            ? { ...bounds }
+            : { top: 0, left: 0, bottom: this.height - 1, right: this.width - 1 };
 
         if (this.bounds) {
             this.bounded_width = this.bounds.right - this.bounds.left + 1;
@@ -739,10 +739,26 @@ export abstract class GobanInteractive extends GobanBase {
             this.bounded_height = this.height;
         }
 
-        this.draw_left_labels = !!this.config.draw_left_labels;
-        this.draw_right_labels = !!this.config.draw_right_labels;
-        this.draw_top_labels = !!this.config.draw_top_labels;
-        this.draw_bottom_labels = !!this.config.draw_bottom_labels;
+        this.applyLabelConfig();
+    }
+
+    /**
+     * Sets the labels drawn from the sides `setLabelPosition` chose, else from the config,
+     * where a side not named has labels. A side has no labels when the bounds do not reach
+     * that edge of the board.
+     */
+    protected applyLabelConfig(): void {
+        const shown = (side: "top" | "left" | "right" | "bottom"): boolean => {
+            if (this.label_sides) {
+                return this.label_sides[side];
+            }
+            const key = `draw_${side}_labels` as const;
+            return key in this.config ? !!this.config[key] : true;
+        };
+        this.draw_top_labels = shown("top");
+        this.draw_left_labels = shown("left");
+        this.draw_right_labels = shown("right");
+        this.draw_bottom_labels = shown("bottom");
 
         if (this.bounds.left > 0) {
             this.draw_left_labels = false;
@@ -775,11 +791,12 @@ export abstract class GobanInteractive extends GobanBase {
 
         delete this.move_selected;
 
-        this.bounds = config.bounds || {
+        this.bounds = {
             top: 0,
             left: 0,
             bottom: this.height - 1,
             right: this.width - 1,
+            ...config.bounds,
         };
         if (this.bounds) {
             this.bounded_width = this.bounds.right - this.bounds.left + 1;
@@ -903,6 +920,8 @@ export abstract class GobanInteractive extends GobanBase {
         if (this.config.marks && this.engine) {
             this.setMarks(this.config.marks);
         }
+        const previous_group_highlights = this.group_highlights;
+        this.group_highlights = [...(config.group_highlights ?? [])];
         this.conditional_path = "";
         this.currently_my_cmove = false;
         this.setConditionalTree();
@@ -925,6 +944,10 @@ export abstract class GobanInteractive extends GobanBase {
 
         if (!(old_engine && matricesAreEqual(old_engine.board, this.engine.board))) {
             this.redraw(true);
+        } else if (
+            JSON.stringify(previous_group_highlights) !== JSON.stringify(this.group_highlights)
+        ) {
+            this.redraw();
         }
 
         this.updatePlayerToMoveTitle();
@@ -1123,12 +1146,32 @@ export abstract class GobanInteractive extends GobanBase {
             }
 
             this.engine.showPrevious();
+            /* Against automatic replies, the solver's move goes back with the reply to it. */
+            const solver = this.puzzleSolverColor();
+            if (solver && this.engine.cur_move.parent && this.engine.cur_move.player === solver) {
+                this.engine.showPrevious();
+            }
         }
 
         if (!dont_update_display) {
             this.updateTitleAndStonePlacement();
             this.emit("update");
         }
+    }
+    /**
+     * The color the solver plays when solving a puzzle in puzzle mode against
+     * automatic replies; undefined otherwise.
+     */
+    private puzzleSolverColor(): JGOFNumericPlayerColor | undefined {
+        if (
+            this.mode !== "puzzle" ||
+            this.getPuzzlePlacementSetting?.().mode !== "play" ||
+            this.engine.puzzle_opponent_move_mode === "manual"
+        ) {
+            return undefined;
+        }
+        const initial_player = this.engine.config.initial_player;
+        return initial_player === "black" ? 1 : initial_player === "white" ? 2 : undefined;
     }
     public showNext(dont_update_display?: boolean): void {
         if (this.mode === "conditional") {
@@ -1535,6 +1578,23 @@ export abstract class GobanInteractive extends GobanBase {
         }
     }
 
+    /**
+     * Highlights groups of points: one smooth outline or fill around each
+     * contiguous (4-connected) set of the points given. Unlike marks,
+     * highlights belong to the board, not to a move, so they stay while the
+     * player moves through the game tree. With `expand: "chain"` they also
+     * follow the stones on the board shown.
+     *
+     * Each call replaces all highlights. Pass an empty list or nothing to
+     * clear them.
+     */
+    public setGroupHighlights(highlights?: GroupHighlight[] | null, dont_draw?: boolean): void {
+        this.group_highlights = highlights ? [...highlights] : [];
+        if (!dont_draw) {
+            this.redraw();
+        }
+    }
+
     public setColoredMarks(colored_marks: {
         [key: string]: { move: string; color: string };
     }): void {
@@ -1883,8 +1943,14 @@ export abstract class GobanInteractive extends GobanBase {
                                         this.engine.puzzle_opponent_move_mode !== "manual"
                                     ) {
                                         this.autoplaying_puzzle_move = true;
+                                        const scheduled_from = this.engine.cur_move;
                                         setTimeout(() => {
                                             this.autoplaying_puzzle_move = false;
+                                            /* The reply applies only where it was scheduled. */
+                                            if (this.engine.cur_move !== scheduled_from) {
+                                                this.emit("update");
+                                                return;
+                                            }
                                             puzzle_place(next.x, next.y);
                                             this.emit("update");
                                         }, this.puzzle_autoplace_delay);

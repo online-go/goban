@@ -1163,3 +1163,218 @@ describe("touch on the board blurs the chat field (touchstart)", () => {
         goban.destroy();
     });
 });
+
+describe("group highlights (SVG)", () => {
+    beforeEach(() => {
+        board_div = document.createElement("div");
+        document.body.appendChild(board_div);
+    });
+
+    afterEach(() => {
+        board_div.remove();
+    });
+
+    function highlightConfig(additionalOptions?: SVGRendererGobanConfig): SVGRendererGobanConfig {
+        return {
+            ...commonConfig(),
+            width: 5,
+            height: 5,
+            initial_state: { black: "aabaab", white: "dd" },
+            ...(additionalOptions ?? {}),
+        };
+    }
+
+    function paths(goban: SVGRenderer): SVGPathElement[] {
+        return Array.from(highlightLayer(goban)?.querySelectorAll("path") ?? []);
+    }
+
+    function highlightLayer(
+        goban: SVGRenderer,
+        style: "outline" | "fill" = "outline",
+    ): SVGGraphicsElement | undefined {
+        return (goban as any).group_highlight_layers[style]?.layer;
+    }
+
+    test("draws one path per highlight from the config, above the stones", () => {
+        const goban = new SVGRenderer(
+            highlightConfig({
+                group_highlights: [
+                    { stones: "aabaab", kind: "target" },
+                    { stones: "dd", kind: "rival" },
+                ],
+            }),
+        );
+        goban.redraw(true);
+        const drawn = paths(goban);
+        expect(drawn.length).toBe(2);
+        expect(drawn[0].getAttribute("fill")).toBe("none");
+        expect(drawn[0].getAttribute("stroke")).toBe("#1e88e5");
+        expect(drawn[1].getAttribute("stroke")).toBe("#e8590c");
+        expect(drawn[0].getAttribute("d")).toMatch(/^M.* Z$/);
+        const layer = highlightLayer(goban)!;
+        expect(layer.previousSibling).toBe((goban as any).grid_layer);
+        goban.destroy();
+    });
+
+    test("a fill is drawn under the grid lines, shadows and stones", () => {
+        const goban = new SVGRenderer(
+            highlightConfig({
+                group_highlights: [
+                    { stones: "aabaab", style: "fill" },
+                    { stones: "dd", kind: "rival" },
+                ],
+            }),
+        );
+        goban.redraw(true);
+        const fills = highlightLayer(goban, "fill")!;
+        const fill = fills.querySelector("path")!;
+        expect(fill.getAttribute("fill")).toBe("#1e88e5");
+        expect(fill.getAttribute("fill-rule")).toBe("evenodd");
+        expect(fill.getAttribute("stroke")).toBeNull();
+        expect(paths(goban).map((p) => p.getAttribute("stroke"))).toEqual(["#e8590c"]);
+
+        const order = Array.from((goban as any).svg.childNodes as NodeListOf<Node>);
+        const at = (node: Node) => order.indexOf(node);
+        expect(fills.nextSibling).toBe((goban as any).lines_layer);
+        expect(at(fills)).toBeLessThan(at((goban as any).shadow_layer));
+        expect(at(fills)).toBeLessThan(at((goban as any).grid_layer));
+
+        /* A switch to outlines removes the fill layer. */
+        goban.setGroupHighlights([{ stones: "aabaab" }]);
+        expect(highlightLayer(goban, "fill")).toBeUndefined();
+        expect(fills.parentNode).toBeNull();
+        goban.destroy();
+    });
+
+    test("setGroupHighlights redraws, and an empty list clears", () => {
+        const goban = new SVGRenderer(highlightConfig());
+        goban.redraw(true);
+        expect(paths(goban).length).toBe(0);
+
+        goban.setGroupHighlights([{ stones: [{ x: 3, y: 3 }] }]);
+        expect(paths(goban).length).toBe(1);
+        const single = paths(goban)[0].getAttribute("d");
+
+        goban.setGroupHighlights([{ stones: [{ x: 0, y: 0 }], expand: "chain" }]);
+        expect(paths(goban).length).toBe(1);
+        expect(paths(goban)[0].getAttribute("d")).not.toBe(single);
+
+        goban.setGroupHighlights([]);
+        expect(paths(goban).length).toBe(0);
+        expect(highlightLayer(goban)).toBeUndefined();
+        goban.destroy();
+    });
+
+    test("a chain highlight follows play: it grows, goes with a capture, and skips a new stone of the other color", () => {
+        jest.useFakeTimers();
+        try {
+            /* White (3,3) is the target; black stands on (3,2) and (2,3). */
+            const goban = new SVGRenderer(
+                highlightConfig({
+                    initial_state: { black: "dccd", white: "dd" },
+                    group_highlights: [{ stones: "dd", expand: "chain" }],
+                }),
+            );
+            goban.redraw(true);
+            const single = paths(goban)[0].getAttribute("d");
+
+            goban.engine.place(4, 3); // black
+            goban.engine.place(3, 4); // white extends the target
+            jest.advanceTimersByTime(10);
+            expect(paths(goban).length).toBe(1);
+            expect(paths(goban)[0].getAttribute("d")).not.toBe(single);
+
+            goban.engine.place(2, 4); // black
+            goban.engine.place(0, 0); // white, elsewhere
+            goban.engine.place(4, 4); // black captures the target
+            expect(goban.engine.board[3][3]).toBe(0);
+            jest.advanceTimersByTime(10);
+            expect(paths(goban).length).toBe(0);
+
+            goban.engine.place(0, 1); // white, elsewhere
+            goban.engine.place(3, 3); // black, where the target was
+            jest.advanceTimersByTime(10);
+            expect(paths(goban).length).toBe(0);
+            goban.destroy();
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+
+    test("a theme change strokes with the new theme's colors", () => {
+        let board = "Kaya";
+        callbacks.getSelectedThemes = () => ({ ...selectedThemes(), board });
+        try {
+            const goban = new SVGRenderer(
+                highlightConfig({
+                    group_highlights: [{ stones: "aa" }, { stones: "dd", kind: "rival" }],
+                }),
+            );
+            goban.redraw(true);
+            const strokes = () => paths(goban).map((p) => p.getAttribute("stroke"));
+            expect(strokes()).toEqual(["#1e88e5", "#e8590c"]);
+
+            board = "Night Play";
+            goban.setTheme({ ...selectedThemes(), board }, false);
+            expect(strokes()).toEqual(["#64b5f6", "#ffa94d"]);
+            goban.destroy();
+        } finally {
+            delete callbacks.getSelectedThemes;
+        }
+    });
+
+    test("load() without highlights clears them", () => {
+        const goban = new SVGRenderer(highlightConfig({ group_highlights: [{ stones: "dd" }] }));
+        goban.redraw(true);
+        expect(paths(goban).length).toBe(1);
+        goban.load(highlightConfig());
+        goban.redraw(true);
+        expect(paths(goban).length).toBe(0);
+        goban.destroy();
+    });
+
+    test("load() of the same board draws the new highlights, and clears them when omitted", () => {
+        const empty = (extra?: SVGRendererGobanConfig) =>
+            highlightConfig({ initial_state: { black: "", white: "" }, ...extra });
+        const goban = new SVGRenderer(empty({ group_highlights: [{ stones: "aa" }] }));
+        goban.redraw(true);
+        const a = paths(goban)[0].getAttribute("d");
+
+        goban.load(empty({ group_highlights: [{ stones: "dd" }] }));
+        expect(paths(goban).length).toBe(1);
+        expect(paths(goban)[0].getAttribute("d")).not.toBe(a);
+
+        goban.load(empty());
+        expect(paths(goban).length).toBe(0);
+        expect(highlightLayer(goban)).toBeUndefined();
+        goban.destroy();
+    });
+
+    test("a preloaded game keeps the highlights of the config, and a later load() without them clears them", () => {
+        const goban = new SVGRenderer(highlightConfig({ group_highlights: [{ stones: "dd" }] }), {
+            width: 5,
+            height: 5,
+            initial_state: { black: "aabaab", white: "dd" },
+        } as any);
+        goban.redraw(true);
+        expect(paths(goban).length).toBe(1);
+
+        goban.load(highlightConfig());
+        expect(paths(goban).length).toBe(0);
+        goban.destroy();
+    });
+
+    test("the outline moves with the square size and the bounds", () => {
+        const goban = new SVGRenderer(highlightConfig({ group_highlights: [{ stones: "dd" }] }));
+        goban.redraw(true);
+        const at10 = paths(goban)[0].getAttribute("d");
+        goban.setSquareSize(20);
+        const at20 = paths(goban)[0].getAttribute("d");
+        expect(at20).not.toBe(at10);
+
+        goban.setBounds({ top: 2, left: 2, right: 4, bottom: 4 });
+        goban.redraw(true);
+        expect(paths(goban)[0].getAttribute("d")).not.toBe(at20);
+        goban.destroy();
+    });
+});

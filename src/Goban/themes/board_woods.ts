@@ -15,6 +15,7 @@
  */
 
 import { GobanTheme, GobanThemeBackgroundCSS } from "./GobanTheme";
+import { DARK_BOARD_GROUP_HIGHLIGHT_COLORS, GroupHighlightColors } from "../group_highlights";
 import { ThemesInterface } from "./";
 import { _ } from "../../engine/translate";
 import { callbacks } from "../callbacks";
@@ -189,6 +190,9 @@ export default function (THEMES: ThemesInterface) {
         }
         override get theme_name(): string {
             return "Granite";
+        }
+        override getGroupHighlightColors(): GroupHighlightColors {
+            return DARK_BOARD_GROUP_HIGHLIGHT_COLORS;
         }
         override getBackgroundCSS(): GobanThemeBackgroundCSS {
             return {

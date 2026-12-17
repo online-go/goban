@@ -638,6 +638,135 @@ describe("onTap", () => {
             [0, 0, 0],
         ]);
     });
+    test("a puzzle reply that waits is dropped when the board moves elsewhere first", () => {
+        jest.useFakeTimers();
+        try {
+            const goban = new GobanCanvas(
+                basic3x3Config({
+                    mode: "puzzle",
+                    initial_player: "black",
+                    puzzle_opponent_move_mode: "automatic",
+                    getPuzzlePlacementSetting: () => ({ mode: "play" }),
+                    move_tree: {
+                        x: -1,
+                        y: -1,
+                        branches: [{ x: 0, y: 0, wrong_answer: true, branches: [{ x: 1, y: 0 }] }],
+                    },
+                }),
+            );
+            goban.enableStonePlacement();
+            const canvas = document.getElementById("board-canvas") as HTMLCanvasElement;
+
+            simulateMouseClick(canvas, { x: 0, y: 0 });
+            expect(goban.engine.board[0][0]).toBe(1);
+
+            goban.showFirst();
+            jest.advanceTimersByTime(1000);
+
+            expect(goban.engine.cur_move).toBe(goban.engine.move_tree);
+            expect(goban.engine.board).toEqual([
+                [0, 0, 0],
+                [0, 0, 0],
+                [0, 0, 0],
+            ]);
+            goban.destroy();
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+    test("in a puzzle with automatic replies, showPrevious goes back a whole turn", () => {
+        jest.useFakeTimers();
+        try {
+            const puzzle = (opponent: "automatic" | "manual", mode: "puzzle" | "analyze") =>
+                new GobanCanvas(
+                    basic3x3Config({
+                        mode,
+                        initial_player: "black",
+                        puzzle_opponent_move_mode: opponent,
+                        getPuzzlePlacementSetting: () => ({ mode: "play" }),
+                        move_tree: {
+                            x: -1,
+                            y: -1,
+                            branches: [
+                                {
+                                    x: 0,
+                                    y: 0,
+                                    branches: [
+                                        { x: 1, y: 0, branches: [{ x: 2, y: 0, branches: [] }] },
+                                    ],
+                                },
+                            ],
+                        },
+                    }),
+                );
+            const goban = puzzle("automatic", "puzzle");
+            goban.enableStonePlacement();
+            const canvas = document.getElementById("board-canvas") as HTMLCanvasElement;
+            const root = goban.engine.move_tree;
+
+            simulateMouseClick(canvas, { x: 0, y: 0 });
+            jest.advanceTimersByTime(1000);
+            expect(goban.engine.board[0][1]).toBe(2);
+
+            goban.showPrevious();
+            expect(goban.engine.cur_move).toBe(root);
+            expect(goban.engine.player).toBe(1);
+
+            /* With the reply still waiting, only the solver's move is taken back. */
+            simulateMouseClick(canvas, { x: 0, y: 0 });
+            expect(goban.waiting_for_puzzle_reply).toBe(true);
+            goban.showPrevious();
+            jest.advanceTimersByTime(1000);
+            expect(goban.engine.cur_move).toBe(root);
+            goban.destroy();
+
+            /* Where the solver plays both sides, or outside puzzle mode, it is one move. */
+            for (const [opponent, mode] of [
+                ["manual", "puzzle"],
+                ["automatic", "analyze"],
+            ] as const) {
+                board_div.innerHTML = "";
+                const other = puzzle(opponent, mode);
+                other.engine.jumpTo(other.engine.move_tree.branches[0].branches[0]);
+                other.showPrevious();
+                expect(other.engine.cur_move).toBe(other.engine.move_tree.branches[0]);
+                other.destroy();
+            }
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+    test("waiting_for_puzzle_reply is true only while the puzzle reply waits", () => {
+        jest.useFakeTimers();
+        try {
+            const goban = new GobanCanvas(
+                basic3x3Config({
+                    mode: "puzzle",
+                    initial_player: "black",
+                    puzzle_opponent_move_mode: "automatic",
+                    getPuzzlePlacementSetting: () => ({ mode: "play" }),
+                    move_tree: {
+                        x: -1,
+                        y: -1,
+                        branches: [{ x: 0, y: 0, branches: [{ x: 1, y: 0 }] }],
+                    },
+                }),
+            );
+            goban.enableStonePlacement();
+            const canvas = document.getElementById("board-canvas") as HTMLCanvasElement;
+            expect(goban.waiting_for_puzzle_reply).toBe(false);
+
+            simulateMouseClick(canvas, { x: 0, y: 0 });
+            expect(goban.waiting_for_puzzle_reply).toBe(true);
+
+            jest.advanceTimersByTime(1000);
+            expect(goban.engine.board[0][1]).toBe(2);
+            expect(goban.waiting_for_puzzle_reply).toBe(false);
+            goban.destroy();
+        } finally {
+            jest.useRealTimers();
+        }
+    });
 });
 
 describe("last-move crosshair callback", () => {
@@ -973,6 +1102,188 @@ describe("touch on the board blurs the chat field", () => {
         expect(document.activeElement).toBe(textarea);
 
         textarea.remove();
+        goban.destroy();
+    });
+});
+
+describe("group highlights (canvas layer)", () => {
+    beforeEach(() => {
+        board_div = document.createElement("div");
+        document.body.appendChild(board_div);
+    });
+
+    afterEach(() => {
+        board_div.remove();
+    });
+
+    function highlightConfig(
+        additionalOptions?: CanvasRendererGobanConfig,
+    ): CanvasRendererGobanConfig {
+        return {
+            ...commonConfig(),
+            width: 5,
+            height: 5,
+            initial_state: { black: "aabaab", white: "dd" },
+            ...(additionalOptions ?? {}),
+        };
+    }
+
+    function highlightLayer(
+        goban: GobanCanvas,
+        style: "outline" | "fill" = "outline",
+    ): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | undefined {
+        return (goban as any).group_highlight_layers[style];
+    }
+
+    test("attaches a highlight canvas just above the stones and strokes each highlight", () => {
+        const goban = new GobanCanvas(
+            highlightConfig({
+                group_highlights: [{ stones: "aabaab" }, { stones: "dd", kind: "rival" }],
+            }),
+        );
+        goban.redraw(true);
+        const layer = highlightLayer(goban)?.canvas;
+        expect(layer).toBeDefined();
+        expect(layer?.className).toBe("GroupHighlightLayer");
+        const board = (goban as any).board as HTMLCanvasElement;
+        expect(board.nextSibling).toBe(layer);
+
+        const ctx = highlightLayer(goban)!.ctx;
+        const stroke = jest.spyOn(ctx, "stroke");
+        goban.redraw(true);
+        expect(stroke).toHaveBeenCalledTimes(2);
+
+        /* Nothing changed, so a plain redraw leaves the canvas alone. */
+        stroke.mockClear();
+        goban.redraw();
+        expect(stroke).not.toHaveBeenCalled();
+        goban.destroy();
+    });
+
+    test("a fill goes on its own canvas, under the stone canvas", () => {
+        const goban = new GobanCanvas(
+            highlightConfig({ group_highlights: [{ stones: "aabaab", style: "fill" }] }),
+        );
+        goban.redraw(true);
+        expect(highlightLayer(goban)).toBeUndefined();
+        const layer = highlightLayer(goban, "fill")!;
+        expect(layer.canvas.className).toBe("GroupHighlightFillLayer");
+        const board = (goban as any).board as HTMLCanvasElement;
+        const order = Array.from(board_div.children);
+        expect(order.indexOf(layer.canvas)).toBeLessThan(order.indexOf(board));
+        const shadow = (goban as any).shadow_layer as HTMLCanvasElement | undefined;
+        if (shadow) {
+            expect(order.indexOf(layer.canvas)).toBeLessThan(order.indexOf(shadow));
+        }
+
+        const fill = jest.spyOn(layer.ctx, "fill");
+        const stroke = jest.spyOn(layer.ctx, "stroke");
+        goban.redraw(true);
+        expect(fill).toHaveBeenCalledTimes(1);
+        expect(fill).toHaveBeenCalledWith("evenodd");
+        expect(stroke).not.toHaveBeenCalled();
+
+        goban.setGroupHighlights([{ stones: "aabaab" }]);
+        expect(highlightLayer(goban, "fill")).toBeUndefined();
+        expect(board_div.querySelector(".GroupHighlightFillLayer")).toBeNull();
+        expect(highlightLayer(goban)).toBeDefined();
+        goban.destroy();
+    });
+
+    test("setSquareSize resizes the highlight canvas and draws it again", () => {
+        const goban = new GobanCanvas(highlightConfig({ group_highlights: [{ stones: "dd" }] }));
+        goban.redraw(true);
+        const layer = highlightLayer(goban)!.canvas;
+        const board = (goban as any).board as HTMLCanvasElement;
+        expect(layer.style.width).toBe(board.style.width);
+        const before = layer.style.width;
+
+        const stroke = jest.spyOn(highlightLayer(goban)!.ctx, "stroke");
+        goban.setSquareSize(20);
+        expect(highlightLayer(goban)?.canvas).toBe(layer);
+        expect(layer.style.width).not.toBe(before);
+        expect(layer.style.width).toBe(board.style.width);
+        expect(stroke).toHaveBeenCalledTimes(1);
+        goban.destroy();
+    });
+
+    test("load() of the same board draws the new highlights, and clears them when omitted", () => {
+        const empty = (extra?: CanvasRendererGobanConfig) =>
+            highlightConfig({ initial_state: { black: "", white: "" }, ...extra });
+        const goban = new GobanCanvas(empty({ group_highlights: [{ stones: "aa" }] }));
+        goban.redraw(true);
+        const ctx = highlightLayer(goban)!.ctx;
+        const stroke = jest.spyOn(ctx, "stroke");
+
+        goban.load(empty({ group_highlights: [{ stones: "dd" }] }));
+        expect(stroke).toHaveBeenCalledTimes(1);
+
+        goban.load(empty());
+        expect(highlightLayer(goban)).toBeUndefined();
+        expect(board_div.querySelector(".GroupHighlightLayer")).toBeNull();
+        goban.destroy();
+    });
+
+    test("with shadows and a baked grid, a fill sits above the grid and its background and below the shadows and stones", () => {
+        const themes: GobanSelectedThemes = {
+            ...selectedThemes("Custom", "https://cdn.example.test/grid-9.png"),
+            "stone-shadows": "default",
+        };
+        callbacks.getSelectedThemes = () => themes;
+        try {
+            const goban = new GobanCanvas(
+                highlightConfig({
+                    width: 9,
+                    height: 9,
+                    square_size: 40,
+                    group_highlights: [{ stones: "aabaab", style: "fill" }],
+                }),
+            );
+            const internals = goban as any;
+            const expectOrder = () => {
+                const order = Array.from(board_div.children);
+                const at = (node: Element | undefined) => {
+                    expect(node).toBeDefined();
+                    return order.indexOf(node!);
+                };
+                const fill = highlightLayer(goban, "fill")?.canvas;
+                expect(at(internals.grid_layer)).toBeLessThan(at(internals.grid_background_layer));
+                expect(at(internals.grid_background_layer)).toBeLessThan(at(fill));
+                expect(at(fill)).toBeLessThan(at(internals.shadow_layer));
+                expect(at(internals.shadow_layer)).toBeLessThan(at(internals.board));
+            };
+            goban.redraw(true);
+            expectOrder();
+
+            goban.setTheme(selectedThemes("Kaya"), false);
+            goban.setTheme(themes, false);
+            goban.redraw(true);
+            expectOrder();
+
+            goban.setGroupHighlights([]);
+            goban.setGroupHighlights([{ stones: "aabaab", style: "fill" }]);
+            expectOrder();
+            goban.destroy();
+        } finally {
+            delete callbacks.getSelectedThemes;
+        }
+    });
+
+    test("setGroupHighlights redraws, and an empty list removes the canvas", () => {
+        const goban = new GobanCanvas(highlightConfig());
+        goban.redraw(true);
+        expect(highlightLayer(goban)).toBeUndefined();
+
+        goban.setGroupHighlights([{ stones: "dd" }]);
+        const ctx = highlightLayer(goban)!.ctx;
+        expect(ctx).toBeDefined();
+        const stroke = jest.spyOn(ctx, "stroke");
+        goban.setGroupHighlights([{ stones: "aa", expand: "chain" }]);
+        expect(stroke).toHaveBeenCalledTimes(1);
+
+        goban.setGroupHighlights([]);
+        expect(highlightLayer(goban)).toBeUndefined();
+        expect(board_div.querySelector(".GroupHighlightLayer")).toBeNull();
         goban.destroy();
     });
 });

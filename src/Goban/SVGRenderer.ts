@@ -40,6 +40,12 @@ import {
 } from "./Goban";
 import { ColoredCircle, AI_QUALITY_BADGES, AI_QUALITY_BADGE } from "./InteractiveBase";
 import { AIQualityMark } from "../engine/MoveTree";
+import {
+    GROUP_HIGHLIGHT_FILL_OPACITY,
+    GROUP_HIGHLIGHT_STYLES,
+    GroupHighlightStyle,
+    outlineSvgPath,
+} from "./group_highlights";
 
 //import { GobanCanvasConfig, GobanCanvasInterface } from "./GobanCanvas";
 
@@ -133,6 +139,10 @@ export class SVGRenderer extends Goban implements GobanSVGInterface {
     private lines_layer?: SVGGraphicsElement;
     private grid_background_layer?: SVGImageElement;
     private crosshair_layer?: SVGGraphicsElement;
+    /** The layer of each group highlight style, present only while it has something to draw. */
+    private group_highlight_layers: {
+        [style in GroupHighlightStyle]?: { layer: SVGGraphicsElement; key?: string };
+    } = {};
     private coordinate_labels_layer?: SVGGraphicsElement;
     private grid: Array<Array<SVGGraphicsElement>> = [];
     public grid_layer?: SVGGraphicsElement;
@@ -321,6 +331,7 @@ export class SVGRenderer extends Goban implements GobanSVGInterface {
         // references so late updateLastMoveCrosshair() calls early-return and the
         // detached subtree can be GC'd (mirrors the Canvas detachCrosshairLayer).
         delete this.crosshair_layer;
+        this.group_highlight_layers = {};
         delete this.grid_layer;
         delete this.grid_background_layer;
 
@@ -3858,6 +3869,8 @@ export class SVGRenderer extends Goban implements GobanSVGInterface {
             }
         }
 
+        this.drawGroupHighlights(force_clear);
+
         if (this.pen_marks) {
             if (force_clear) {
                 this.detachPenLayer();
@@ -3866,6 +3879,75 @@ export class SVGRenderer extends Goban implements GobanSVGInterface {
         }
         this.updateLastMoveCrosshair();
         this.move_tree_redraw();
+    }
+
+    /* Draws the group highlights in a layer for each style. Outlines go
+     * just above the stones. Fills go just above the board background,
+     * under the grid lines, shadows and stones. A layer is rebuilt only when
+     * what it shows changes. */
+    private drawGroupHighlights(force_clear?: boolean): void {
+        if (!this.grid_layer) {
+            return;
+        }
+        const drawing = this.computeGroupHighlightDrawing(this.theme_board);
+        for (const style of GROUP_HIGHLIGHT_STYLES) {
+            const shapes = drawing?.outlines.filter((o) => o.style === style) ?? [];
+            if (!drawing || shapes.length === 0) {
+                this.group_highlight_layers[style]?.layer.remove();
+                delete this.group_highlight_layers[style];
+                continue;
+            }
+            let entry = this.group_highlight_layers[style];
+            if (!entry) {
+                const layer = document.createElementNS("http://www.w3.org/2000/svg", "g");
+                layer.setAttribute(
+                    "class",
+                    style === "fill" ? "group-highlight-fills" : "group-highlights",
+                );
+                layer.setAttribute("pointer-events", "none");
+                entry = this.group_highlight_layers[style] = { layer };
+            }
+            this.placeGroupHighlightLayer(entry.layer, style);
+            if (!force_clear && entry.key === drawing.key) {
+                continue;
+            }
+            entry.key = drawing.key;
+            entry.layer.innerHTML = "";
+            for (const shape of shapes) {
+                const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+                path.setAttribute("d", outlineSvgPath(shape.loops));
+                if (style === "fill") {
+                    path.setAttribute("fill", shape.color);
+                    path.setAttribute("fill-opacity", GROUP_HIGHLIGHT_FILL_OPACITY.toString());
+                    path.setAttribute("fill-rule", "evenodd");
+                } else {
+                    path.setAttribute("fill", "none");
+                    path.setAttribute("stroke", shape.color);
+                    path.setAttribute("stroke-width", drawing.line_width.toString());
+                }
+                entry.layer.appendChild(path);
+            }
+        }
+    }
+
+    /* Keeps a group highlight layer in its place. An outline goes directly
+     * after the stones. A fill goes directly after the baked grid image when
+     * there is one, otherwise directly before the grid lines. */
+    private placeGroupHighlightLayer(layer: SVGGraphicsElement, style: GroupHighlightStyle): void {
+        if (style === "outline") {
+            if (this.grid_layer && layer.previousSibling !== this.grid_layer) {
+                this.svg.insertBefore(layer, this.grid_layer.nextSibling);
+            }
+        } else if (this.grid_background_layer?.parentNode === this.svg) {
+            if (layer.previousSibling !== this.grid_background_layer) {
+                this.svg.insertBefore(layer, this.grid_background_layer.nextSibling);
+            }
+        } else {
+            const lines = this.lines_layer ?? null;
+            if (layer.parentNode !== this.svg || layer.nextSibling !== lines) {
+                this.svg.insertBefore(layer, lines);
+            }
+        }
     }
 
     public showMessage(

@@ -92,6 +92,24 @@
         right: 0;
     }
 
+    /* Just above the board background and the baked grid image, below the shadows. */
+    .GroupHighlightFillLayer {
+        position: absolute;
+        z-index: var(--z-goban-group-highlight-fill-layer);
+        left: 0;
+        right: 0;
+        pointer-events: none;
+    }
+
+    /* Just above the stones and below the pen layer. */
+    .GroupHighlightLayer {
+        position: absolute;
+        z-index: var(--z-goban-group-highlight-layer);
+        left: 0;
+        right: 0;
+        pointer-events: none;
+    }
+
     .GobanMessage table {
         position: relative;
         width: 100%;
