@@ -30,7 +30,7 @@ yarn run type-check     # TypeScript type checking without emitting files
 
 ### Testing
 ```bash
-npm test                        # Run Jest tests
+yarn test                       # Run Jest tests
 yarn run test-coverage-summary # Run tests with coverage summary
 ```
 
@@ -63,23 +63,26 @@ The library produces two separate builds:
    - Target: Web browsers
    - Entry: `src/index.ts`
    - Output: `build/goban.js` / `build/goban.min.js`
-   - Includes Canvas and SVG renderers
-   - **Frontend-specific code goes in `src/Goban/`** (D3 charts, DOM manipulation, etc.)
-   - Browser-specific dependencies (like d3) should be peer dependencies here
+   - Includes Canvas, SVG and Native renderers
+   - **Frontend-specific code goes in `src/Goban/`** (DOM manipulation, renderers, themes)
+   - Browser-specific dependencies should be peer dependencies here
 
 ### Class Hierarchy
 
 The rendering system uses layered inheritance:
 
 ```
-SVGRenderer/CanvasRenderer → Goban → OGSConnectivity → InteractiveBase → GobanBase
+SVGRenderer/CanvasRenderer/NativeRenderer → Goban → OGSConnectivity → InteractiveBase → GobanBase
 ```
+
+These are the file names in `src/Goban/`. Some classes have different names: `CanvasRenderer.ts` exports `GobanCanvas`, `NativeRenderer.ts` exports `GobanNativeRenderer`, and `InteractiveBase.ts` exports `GobanInteractive`.
 
 - **GobanBase**: Abstract base for engine interaction
 - **InteractiveBase**: General interactive functionality, no DOM dependencies
 - **OGSConnectivity**: Socket connection and Online-Go.com server communication
 - **Goban**: Common DOM manipulation for renderers
-- **SVGRenderer/CanvasRenderer**: Final rendering implementations
+- **SVGRenderer/CanvasRenderer**: Final rendering implementations that draw into the DOM
+- **NativeRenderer**: Draws nothing itself; sends a board spec to an out-of-DOM draw layer through `NativeTransport`
 
 ### Key Modules
 
@@ -90,7 +93,7 @@ SVGRenderer/CanvasRenderer → Goban → OGSConnectivity → InteractiveBase →
   - Protocol definitions for server communication
 
 - **Renderers** (`src/Goban/`): Platform-specific visualization
-  - Canvas and SVG rendering implementations
+  - Canvas, SVG and Native rendering implementations
   - Theme system with board and stone styles
   - Interactive controls and event handling
 
@@ -115,7 +118,7 @@ Engine code must work in both browser and Node.js environments. Use environment-
 ### Testing Strategy
 
 - **Jest**: Unit tests with jsdom environment
-- **Coverage**: 60% minimum line coverage requirement
+- **Coverage**: 55% minimum line coverage (`coverageThreshold` in `jest.config.ts`)
 - **Test location**: `test/unit_tests/` and inline `**/__tests__/` directories
 - **Mock support**: WebSocket mocking for connection testing
 
